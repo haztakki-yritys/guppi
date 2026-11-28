@@ -1,0 +1,64 @@
+{
+    "name": "haztakki-yritys/guppi",
+    "description": "A friendly command line for Laravel apps deployed with Kamal.",
+    "keywords": [
+        "kamal",
+        "laravel",
+        "deploy",
+        "cli"
+    ],
+    "type": "project",
+    "license": "proprietary",
+    "require": {
+        "php": "^8.5",
+        "aws/aws-sdk-php": "^3.408",
+        "guzzlehttp/guzzle": "^7.17",
+        "illuminate/http": "^13.0",
+        "laravel-zero/foundation": "^13.23",
+        "laravel-zero/framework": "^13.0",
+        "symfony/yaml": "^8.1",
+        "vlucas/phpdotenv": "^5.8"
+    },
+    "require-dev": {
+        "laravel/pint": "^1.32",
+        "mockery/mockery": "^1.6.12",
+        "pestphp/pest": "^4.7.8 || ^5.0.3"
+    },
+    "autoload": {
+        "psr-4": {
+            "App\\": "app/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Tests\\": "tests/"
+        },
+        "files": [
+            "tests/Helpers.php"
+        ]
+    },
+    "scripts": {
+        "format": [
+            "pint --parallel"
+        ],
+        "format:check": [
+            "pint --parallel --test"
+        ],
+        "test": [
+            "vendor/bin/pest"
+        ]
+    },
+    "config": {
+        "preferred-install": "dist",
+        "sort-packages": true,
+        "optimize-autoloader": true,
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true,
+    "bin": [
+        "guppi"
+    ]
+}

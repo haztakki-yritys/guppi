@@ -1,0 +1,13 @@
+[Unit]
+Description=Guppi {{backed_up}} backup
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/guppi-backup {{backed_up}}
+# A stuck dump or upload would otherwise block every
+# later backup without anyone hearing about it.
+TimeoutStartSec=4h
+Nice=10
+IOSchedulingClass=idle

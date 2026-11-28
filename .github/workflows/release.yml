@@ -1,0 +1,70 @@
+name: Release
+
+# Pushing a tag such as v1.2 builds Guppi into one file and publishes it
+# with its checksum, which is what guppi update downloads. Actions
+# are pinned to commits, because a tag can move to other code.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.5'
+          tools: composer:v2
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist
+
+      - name: Run the tests
+        run: composer test
+
+      - name: Build
+        run: |
+          composer install --no-interaction --prefer-dist --no-dev
+          php guppi app:build guppi --build-version="${GITHUB_REF_NAME}"
+          cd builds
+          sha256sum guppi > guppi.sha256
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: guppi
+          path: |
+            builds/guppi
+            builds/guppi.sha256
+          if-no-files-found: error
+
+  # Only this job may write to the repository, and it runs
+  # no dependencies, so a bad package can't publish.
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: guppi
+          path: builds
+
+      - name: Check the checksum
+        run: cd builds && sha256sum --check guppi.sha256
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${GITHUB_REF_NAME}" builds/guppi builds/guppi.sha256 --generate-notes --repo "${GITHUB_REPOSITORY}"

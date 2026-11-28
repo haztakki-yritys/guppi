@@ -1,0 +1,25 @@
+service: {service}
+image: {service}
+
+servers:
+  web:
+    hosts:
+      # guppi server:create keeps this pointing at the server.
+      - {host}
+
+ssh:
+  user: {user}
+
+proxy:
+  app_port: 80
+  healthcheck:
+    path: {health_check_path}
+
+# Kamal runs this registry on your machine and sends the image
+# to the server over SSH, so no registry account is needed.
+registry:
+  server: localhost:5555
+
+builder:
+  arch: amd64
+  context: .
