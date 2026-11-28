@@ -8,7 +8,7 @@
         "cli"
     ],
     "type": "project",
-    "license": "proprietary",
+    "license": "MIT",
     "require": {
         "php": "^8.5",
         "aws/aws-sdk-php": "^3.408",

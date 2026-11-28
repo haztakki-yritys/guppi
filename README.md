@@ -228,3 +228,7 @@ composer format
 ```
 
 To use a checkout as your `guppi`, link it onto your PATH with `ln -s "$PWD/guppi" ~/.local/bin/guppi`.
+
+## License
+
+The MIT License (MIT). Please see the [license file](LICENSE.md) for more information.
