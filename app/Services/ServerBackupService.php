@@ -149,9 +149,10 @@ readonly class ServerBackupService
     }
 
     /**
-     * A backup that is no longer scheduled, such as files
-     * once its volumes are removed, would otherwise keep
-     * firing and leave an old status that never updates.
+     * A backup that is no longer scheduled, such
+     * as files once its volumes are removed,
+     * would otherwise keep firing and leave
+     * an old status that never updates.
      */
     private function removeUnscheduledTimers(SshService $server): void
     {

@@ -12,8 +12,7 @@ enum BackupContent: string
     case Files = 'files';
 
     /**
-     * The database always comes first, so it is what a
-     * command uses when it can't ask.
+     * The database always comes first, so it is what a command uses when it can't ask.
      *
      * @return non-empty-list<self>
      */

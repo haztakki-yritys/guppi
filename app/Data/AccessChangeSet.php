@@ -50,8 +50,8 @@ readonly class AccessChangeSet
 
     /**
      * Updating an application replaces settings Guppi doesn't manage,
-     * such as its session length, so it is only updated when its
-     * address or its policies have really changed.
+     * such as its session length, so an application is only updated
+     * when its address or its policies have actually changed.
      */
     private static function differs(
         AccessApplication $existing,

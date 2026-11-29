@@ -1,12 +1,6 @@
 {
     "name": "haztakki-yritys/guppi",
-    "description": "A friendly command line for Laravel apps deployed with Kamal.",
-    "keywords": [
-        "kamal",
-        "laravel",
-        "deploy",
-        "cli"
-    ],
+    "description": "Guppi is a friendly command line for deploying applications with Kamal. It runs on your own machine and talks to your servers over SSH.",
     "type": "project",
     "license": "MIT",
     "require": {

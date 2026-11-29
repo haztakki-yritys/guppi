@@ -25,8 +25,8 @@ readonly class VolumeArchive
 
     /**
      * The backup script archives each volume from its Docker mountpoint,
-     * relative to the root, so every member sits under the volume's
-     * var/lib/docker/volumes/<name>/_data folder.
+     * relative to the root, so each file in the archive sits inside
+     * var/lib/docker/volumes/<name>/_data for its own volume.
      *
      * @return list<string>
      */

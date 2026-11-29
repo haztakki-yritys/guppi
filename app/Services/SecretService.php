@@ -71,8 +71,8 @@ class SecretService
     }
 
     /**
-     * Where a token was found, so a message about a
-     * refused token can say which file to fix.
+     * Where a token was found, so a message about
+     * a refused token can say which file to fix.
      */
     public function locationOf(AccountToken $token): string
     {

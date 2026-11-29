@@ -25,7 +25,7 @@ it('lists tasks by when they next run', function () {
 
     $this
         ->artisan('schedule', ['--no-interaction' => true])
-        ->expectsOutputToContain('1 minute from now (27 Nov, 14:01)')
+        ->expectsOutputToContain('1 minute from now (27 Nov, 16:01)')
         ->assertSuccessful();
 });
 
@@ -54,7 +54,7 @@ it('lists the server timers next to the Laravel tasks', function () {
     $this
         ->artisan('schedule', ['--no-interaction' => true])
         ->expectsOutputToContain(
-            '│ Backup database │ Server │          │ 1 hour from now (27 Nov, 15:00) │ 1 hour ago (27 Nov, 13:00) │',
+            '│ Backup database │ Server │          │ 1 hour from now (27 Nov, 17:00) │ 1 hour ago (27 Nov, 15:00) │',
         )
         ->assertSuccessful();
 });

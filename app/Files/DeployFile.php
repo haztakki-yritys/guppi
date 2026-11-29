@@ -61,8 +61,8 @@ readonly class DeployFile
     }
 
     /**
-     * Replaces the placeholder that guppi init writes, or
-     * the address of the server this one replaced.
+     * Replaces the placeholder that guppi init writes,
+     * or the address of the server this one replaced.
      */
     public function pointAtServer(string $address, ?string $previousAddress, ?string $architecture): bool
     {
@@ -116,9 +116,8 @@ readonly class DeployFile
     }
 
     /**
-     * Matches an address only where it stands alone, so 1.2.3.4
-     * never matches inside 11.2.3.45, and it works in block
-     * lists, inline lists and quoted values alike.
+     * Matches an address only where it stands alone, so 1.2.3.4 never matches inside
+     * 11.2.3.45, and it works in block lists, inline lists and quoted values alike.
      *
      * @param  list<string>  $addresses
      */

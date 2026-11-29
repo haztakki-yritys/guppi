@@ -157,8 +157,9 @@ readonly class YamlEditService
     }
 
     /**
-     * Follows the file's own habit of a blank line between top-level
-     * sections, which a freshly dumped file does not have.
+     * Follows the file's own habit of a blank
+     * line between top-level sections, which
+     * a freshly dumped file does not have.
      *
      * @param  list<string>  $lines
      * @param  list<string>  $edited
@@ -240,8 +241,9 @@ readonly class YamlEditService
     }
 
     /**
-     * Blank and comment lines just before the next key
-     * usually describe that key, so they stay with it.
+     * Blank and comment lines just before
+     * the next key usually describe that
+     * key, so they stay with it.
      *
      * @param  list<string>  $lines
      */

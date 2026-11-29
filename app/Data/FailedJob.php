@@ -17,8 +17,9 @@ readonly class FailedJob
     ) {}
 
     /**
-     * Laravel lists failed jobs as bare rows, and the uuid column is only there
-     * for some failed job providers, so the row is read from the end.
+     * Laravel lists failed jobs as bare rows, and the
+     * uuid column is only there for some failed job
+     * providers, so the row is read from the end.
      *
      * @param  list<string|int>  $row
      */

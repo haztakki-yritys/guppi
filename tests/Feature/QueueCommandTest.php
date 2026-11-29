@@ -49,7 +49,7 @@ it('shows each queue and the latest failed jobs', function () {
         ->artisan('queue', ['--no-interaction' => true])
         ->expectsOutputToContain('│ default │ 2       │ 1       │ 0       │ 1 hour ago')
         ->expectsOutputToContain('1 failed job. The latest are below.')
-        ->expectsOutputToContain('│ App\\Jobs\\SendInvoice │ default │ 1 hour ago (27 Nov, 13:00) │ 7  │')
+        ->expectsOutputToContain('│ App\\Jobs\\SendInvoice │ default │ 1 hour ago (27 Nov, 15:00) │ 7  │')
         ->assertSuccessful();
 
     Process::assertRan(fn ($process) => str_contains(

@@ -30,7 +30,7 @@ readonly class MaintenanceService
 
     /**
      * Laravel's file driver keeps the flag inside one container,
-     * so other containers and later releases stay up.
+     * so the other containers and later releases stay up.
      */
     public function onlyAffectsOneContainer(Environment $environment): bool
     {

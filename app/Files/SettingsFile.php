@@ -48,9 +48,10 @@ readonly class SettingsFile
     }
 
     /**
-     * Writing a new file and renaming it over the old one means an interrupted
-     * write never leaves half a file. A linked guppi.yml stays a link,
-     * and the file keeps the permissions it had.
+     * Writing a new file and renaming it over the old one
+     * means an interrupted write never leaves half a
+     * file. A linked guppi.yml stays a link, and
+     * the file keeps the permissions it had.
      */
     private function writeAtomically(string $path, string $contents): void
     {

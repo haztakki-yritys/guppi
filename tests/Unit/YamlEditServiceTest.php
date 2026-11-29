@@ -53,10 +53,10 @@ it('adds a top-level section after a blank line when the file uses them', functi
 });
 
 it('removes a key and its children', function () {
-    $text = "name: shop\nlaravel:\n  role: web\n# Times\ntimezone: Europe/London\n";
+    $text = "name: shop\nlaravel:\n  role: web\n# Times\ntimezone: Europe/Helsinki\n";
 
     expect(editYaml($text, fn (array $settings) => array_diff_key($settings, ['laravel' => true])))
-        ->toBe("name: shop\n# Times\ntimezone: Europe/London\n");
+        ->toBe("name: shop\n# Times\ntimezone: Europe/Helsinki\n");
 });
 
 it('replaces a list and keeps the comment after it', function () {

@@ -160,8 +160,9 @@ class DomainAddCommand extends EnvironmentCommand
     }
 
     /**
-     * Anything else at the name, such as a CNAME, a second A record or an AAAA record
-     * for a server without IPv6, would send some visitors somewhere else.
+     * Anything else at the name, such as a CNAME, a second
+     * A record or an AAAA record for a server without
+     * IPv6, would send some visitors somewhere else.
      *
      * @param  array<string, Collection<int, DnsRecord>>  $existingRecords
      * @param  array<string, string>  $addresses
@@ -204,9 +205,9 @@ class DomainAddCommand extends EnvironmentCommand
     }
 
     /**
-     * A CNAME can't share its name with other records, so it goes first, while
-     * old addresses stay until the new ones exist, so the name never
-     * answers with nothing if Cloudflare refuses a record.
+     * A CNAME can't share its name with other records, so it goes first,
+     * while old addresses stay until the new ones exist, so the name
+     * never answers with nothing if Cloudflare refuses a record.
      *
      * @param  Collection<int, Domain>  $domains
      * @param  array<string, Collection<int, DnsRecord>>  $existingRecords
@@ -270,9 +271,9 @@ class DomainAddCommand extends EnvironmentCommand
     }
 
     /**
-     * Cloudflare can refuse address records with mixed proxy settings at one
-     * name, and the old records stay until the new ones exist, so a name
-     * that is proxied now gets its new records proxied too.
+     * Cloudflare can refuse address records with mixed proxy settings at
+     * one name, and the old records stay until the new ones exist, so
+     * a name that is proxied now gets its new records proxied too.
      *
      * @param  Collection<int, DnsRecord>  $records
      */

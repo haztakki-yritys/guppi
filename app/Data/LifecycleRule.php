@@ -9,9 +9,9 @@ use App\Settings\BackupRetention;
 class LifecycleRule
 {
     /**
-     * Object lock turns on versioning, so an expired backup only gets a delete
-     * marker. The noncurrent version rule and the delete marker rule are
-     * what actually remove it once its lock runs out.
+     * Object lock turns on versioning, so an expired backup only gets a
+     * delete marker. The noncurrent version rule and the delete marker
+     * rule are what actually remove it once its lock runs out.
      *
      * @return list<array<string, mixed>>
      */

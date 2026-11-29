@@ -53,9 +53,9 @@ readonly class InstallationService
     }
 
     /**
-     * The new release is downloaded next to the running one and
-     * checked against its published checksum, then swapped in
-     * with a rename, so a failed download never breaks Guppi.
+     * The new release is downloaded next to the running one and checked
+     * against its published checksum, then swapped in with a
+     * rename, so a failed download never breaks Guppi.
      */
     public function updateRelease(): void
     {

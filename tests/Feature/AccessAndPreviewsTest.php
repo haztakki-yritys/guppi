@@ -213,7 +213,7 @@ it('lists previews by when they were deployed', function () {
     $this
         ->artisan('preview:list')
         ->expectsOutputToContain(
-            '│ checkout │ https://checkout-preview.example.com │ Running │ 1 hour ago (27 Nov, 12:00) │',
+            '│ checkout │ https://checkout-preview.example.com │ Running │ 1 hour ago (27 Nov, 14:00) │',
         )
         ->assertSuccessful();
 });
@@ -253,6 +253,50 @@ it('keeps a preview’s database when Kamal could not remove its containers', fu
         ->assertFailed();
 
     Process::assertNotRan(fn ($process) => str_contains(implode(' ', $process->command), 'DROP DATABASE'));
+});
+
+it('removes a preview with its containers, database and files', function () {
+    fakeServer([
+        '*kamal* *app* *remove*' => streamedOutput(''),
+        '*DROP DATABASE*' => '',
+        '*volume*rm*' => '',
+    ]);
+
+    $this
+        ->artisan('preview:destroy', ['name' => 'Feature/Checkout'])
+        ->expectsOutputToContain('Removed the “feature-checkout” preview.')
+        ->assertSuccessful();
+
+    Process::assertRan(
+        fn ($process) => (
+            $process->command === ['kamal', 'app', 'remove', '--destination', 'preview']
+            && $process->environment['GUPPI_PREVIEW_NAME'] === 'feature-checkout'
+        ),
+    );
+
+    Process::assertRan(fn ($process) => str_contains(
+        end($process->command),
+        'DROP DATABASE IF EXISTS `preview_feature_checkout`;',
+    ));
+
+    Process::assertRan(fn ($process) => str_contains(
+        end($process->command),
+        "'docker' 'volume' 'rm' '--force' 'guppi-preview-feature-checkout-storage'",
+    ));
+});
+
+it('keeps a preview’s database and files when Kamal could not remove its containers', function () {
+    fakeServer([
+        '*kamal* *app* *remove*' => Process::describe()->exitCode(1),
+    ]);
+
+    $this
+        ->artisan('preview:destroy', ['name' => 'checkout'])
+        ->doesntExpectOutputToContain('Removed the')
+        ->assertFailed();
+
+    Process::assertNotRan(fn ($process) => str_contains(implode(' ', $process->command), 'DROP DATABASE'));
+    Process::assertNotRan(fn ($process) => str_contains(implode(' ', $process->command), 'volume'));
 });
 
 it('refuses a preview name with nothing usable in it', function () {

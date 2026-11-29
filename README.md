@@ -1,6 +1,6 @@
 # Guppi
 
-Guppi is a friendly command line for Laravel apps and plain HTML sites that are deployed with Kamal. It runs on your own machine and talks to your servers through Kamal and SSH.
+Guppi is a friendly command line for deploying applications with Kamal. It runs on your own machine and talks to your servers over SSH.
 
 ## The name
 
@@ -9,16 +9,19 @@ Guppi is named after GUPPI, the ship's interface in Dennis E. Taylor's Bobiverse
 ## Requirements
 
 - PHP 8.5
-- Kamal, git and SSH
+- Kamal 2.12 or newer, the version Guppi is tested with, plus git and SSH
+- The GitHub CLI, `gh`, signed in to an account that can read the repository, for installing and updating
 - `age` and `zstd` for restoring backups, and Docker for `guppi backup:verify`
 
 ## Installing and updating
 
-Releases are published on GitHub as a single file. Download the latest one with the GitHub CLI, which also works while the repository is private.
+Releases are published on GitHub as a single file. Download the latest one with the GitHub CLI.
 
 ```bash
-gh release download --repo haztakki-yritys/guppi --pattern guppi --dir ~/.local/bin && chmod +x ~/.local/bin/guppi
+gh release download --repo haztakki-yritys/guppi --pattern guppi --dir ~/.local/bin --clobber && chmod +x ~/.local/bin/guppi
 ```
+
+Make sure `~/.local/bin` is on your `PATH`, which macOS doesn't do for you.
 
 `guppi update` downloads the latest release, checks it against its published checksum and swaps it in, so a failed download never breaks Guppi. When Guppi runs from a git checkout instead, `guppi update` pulls the latest code and runs `composer install`. Guppi's versions are `MAJOR.MINOR`, such as `v1.2`. The major number goes up when an upgrade needs a change to `guppi.yml` or to how a command is run, and the minor number for everything else. Pushing a version tag builds and publishes a release.
 
@@ -27,7 +30,7 @@ gh release download --repo haztakki-yritys/guppi --pattern guppi --dir ~/.local/
 Run `guppi init` in the project's folder. It creates a `guppi.yml` with one protected `production` environment, deployed from the branch the repository is on. When the project has no `config/deploy.yml`, it writes one that uses a registry on your own machine, so no registry account is needed. A folder with an `index.html` and no `Dockerfile` also gets a Dockerfile that serves it with nginx. It starts a git repository when there isn't one, because Kamal labels each release with a commit, and keeps `.env.guppi` out of git. Then shape `guppi.yml` to fit, such as this.
 
 ```yaml
-timezone: Europe/London
+timezone: Europe/Helsinki
 default: qa
 
 environments:
@@ -49,7 +52,7 @@ laravel:
 - `default` is the environment Guppi uses when you don't choose one.
 - `laravel.role` is the Kamal role that Artisan runs in. It defaults to `web`.
 - `laravel.queues` lists the queues to report on. It defaults to `default`.
-- `timezone` is the time zone Guppi shows times in. You can set your own in `~/.config/guppi/config.yml`, which wins over the project's. Guppi uses `$XDG_CONFIG_HOME/guppi` instead of `~/.config/guppi` when that variable is set.
+- `timezone` is the time zone Guppi shows times in. It defaults to UTC. You can set your own in `~/.config/guppi/config.yml`, which wins over the project's. Guppi uses `$XDG_CONFIG_HOME/guppi` instead of `~/.config/guppi` when that variable is set.
 - `name` names the project in Cloudflare Access and in backup key files. It defaults to the project's folder name.
 
 `guppi environment:add` adds another environment, such as `qa`, without editing YAML. It asks for its name, the branches that deploy to it and whether it's protected, or takes `--branch`, `--protected` and `--domain`. Then it writes `config/deploy.qa.yml` with its own service name, volumes and accessory hosts, so it gets its own containers, files and database on the shared server. It copies `.kamal/secrets` to `.kamal/secrets.qa`, because Kamal reads only that file and `.kamal/secrets-common` for a destination, so change anything QA shouldn't share with production. Last, it runs `guppi domain:add` for its domain. When `deploy.yml` has accessories, such as MySQL, it reminds you to give the new environment's copies their own ports.

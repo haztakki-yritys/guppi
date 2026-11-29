@@ -150,8 +150,8 @@ readonly class HetznerService
     }
 
     /**
-     * Setting rules replaces every rule, so a firewall someone made by
-     * hand, which may guard other servers, is never taken over.
+     * Setting rules replaces every rule, so a firewall someone made
+     * by hand, which may guard other servers, is never taken over.
      *
      * @return array<string, mixed>|null
      */

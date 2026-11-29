@@ -64,8 +64,9 @@ readonly class ServerSettings
     }
 
     /**
-     * Provisioning turns root sign-in off once this user can sign
-     * in, so root would lock everyone out of the server.
+     * Provisioning turns root sign-in off once
+     * this user can sign in, so root would
+     * lock everyone out of the server.
      */
     private static function ensureUserIsSafe(mixed $user): string
     {

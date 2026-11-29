@@ -44,8 +44,8 @@ readonly class AccessApplication
 
     /**
      * The project's name is part of the prefix, so two projects in one Cloudflare
-     * account never touch each other's applications. The name can't hold the
-     * separator, or one project's prefix could start another's.
+     * account never touch each other's applications. The name can't hold
+     * the separator, or one project's prefix could start another's.
      */
     public static function namePrefix(string $projectName): string
     {

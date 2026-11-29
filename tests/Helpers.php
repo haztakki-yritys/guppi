@@ -21,7 +21,7 @@ function useProject(array $overrides = [], ?string $root = null): Project
 {
     $settings = array_replace_recursive([
         'default' => 'qa',
-        'timezone' => 'Europe/London',
+        'timezone' => 'Europe/Helsinki',
         'environments' => [
             'production' => ['protected' => true],
             'qa' => ['destination' => 'qa'],
@@ -130,7 +130,7 @@ function useProjectOnDisk(array $settings): Project
     $project = Project::fromFile("{$root}/guppi.yml");
 
     App::instance(Project::class, $project);
-    App::instance(DateFormatService::class, new DateFormatService('Europe/London'));
+    App::instance(DateFormatService::class, new DateFormatService('Europe/Helsinki'));
     App::instance(TerminalService::class, new TerminalService(interactive: false));
     App::forgetInstance(SecretService::class);
 
@@ -145,7 +145,7 @@ function exampleSettings(): array
     return [
         'name' => 'example',
         'default' => 'qa',
-        'timezone' => 'Europe/London',
+        'timezone' => 'Europe/Helsinki',
         'environments' => [
             'production' => ['protected' => true, 'branch' => 'master'],
             'qa' => ['destination' => 'qa', 'branch' => ['qa', 'release/*']],

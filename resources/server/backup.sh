@@ -94,8 +94,8 @@ send_alert() {
         recipients+=(--mail-rcpt "$recipient")
     done
 
-    # Mail servers reject bare line feeds, so --crlf turns
-    # them into the line endings SMTP expects.
+    # Mail servers reject bare line feeds, so --crlf
+    # turns them into the line endings SMTP needs.
     if ! curl --silent --show-error --ssl-reqd --crlf --max-time 60 --url "$ALERT_SMTP_URL" \
         --config "$credentials" --mail-from "$ALERT_FROM" "${recipients[@]}" --upload-file "$message"; then
         echo "Could not send the alert email “${subject}”." >&2
@@ -255,8 +255,8 @@ upload() {
         local copies
         mapfile -t copies < <(copies_for "$destination")
 
-        # Each copy is remembered as soon as it is uploaded, so one refused copy
-        # never sends a fresh locked copy of the others every hour.
+        # Each copy is remembered as soon as it is uploaded, so one refused
+        # copy never sends a fresh locked copy of the others every hour.
         for copy in "${copies[@]}"; do
             if rclone copyto "$file" "${destination}:${!bucket_variable}/${copy}/${backed_up}/${name}" \
                 --s3-no-check-bucket --s3-object-lock-mode COMPLIANCE --s3-object-lock-retain-until-date "$(lock_period "$copy")" \

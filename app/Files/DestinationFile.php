@@ -10,9 +10,10 @@ use Symfony\Component\Yaml\Exception\ParseException;
 use Symfony\Component\Yaml\Yaml;
 
 /**
- * Kamal merges a destination's file over deploy.yml, so the new environment
- * gets its own service name and volumes, and with them its own containers,
- * accessories and files, instead of taking over production's.
+ * Kamal merges a destination's file over deploy.yml, so the
+ * new environment gets its own service name and volumes,
+ * and with them its own containers, accessories and
+ * files, instead of taking over production's.
  */
 readonly class DestinationFile
 {
@@ -52,9 +53,9 @@ readonly class DestinationFile
     }
 
     /**
-     * Kamal reads only .kamal/secrets-common and the destination's own
-     * file for a destination, never .kamal/secrets, so the new
-     * environment starts with a copy of production's.
+     * Kamal reads only .kamal/secrets-common and the destination's
+     * own file for a destination, never .kamal/secrets, so the
+     * new environment starts with a copy of production's.
      */
     public function copySecrets(): bool
     {
@@ -103,8 +104,8 @@ readonly class DestinationFile
     }
 
     /**
-     * Kamal names an accessory's container after the service, so a setting such
-     * as DB_HOST: app-mysql, or a URL such as redis://app-redis:6379, would
+     * Kamal names an accessory's container after the service, so a setting such as
+     * DB_HOST: app-mysql, or a URL such as redis://app-redis:6379, would
      * point the new environment at production's own accessory.
      *
      * @param  array<string, mixed>  $base
@@ -152,8 +153,8 @@ readonly class DestinationFile
     }
 
     /**
-     * Two MySQL containers writing to one data volume corrupt it, so
-     * each accessory's named volumes get the environment's name too.
+     * Two MySQL containers writing to one data volume corrupt it, so each
+     * accessory's named volumes get the environment's name too.
      *
      * @param  array<string, mixed>  $accessories
      * @return array<string, array{volumes: list<string>}>

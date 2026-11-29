@@ -89,8 +89,9 @@ readonly class BackupDestination
     }
 
     /**
-     * The name ends up in variable names in a file the server's root user reads,
-     * so it can only hold letters, digits, dashes and underscores.
+     * The name ends up in variable names in a file the
+     * server's root user reads, so it can only hold
+     * letters, digits, dashes and underscores.
      */
     private function ensureNameIsSafe(): void
     {

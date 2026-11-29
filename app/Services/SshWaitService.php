@@ -14,7 +14,7 @@ readonly class SshWaitService
 
     /**
      * Hetzner reports a server as running before it has finished
-     * booting, so SSH refuses connections for a while.
+     * booting, so SSH refuses connections for a little while.
      */
     public function untilAnswering(string $address, int $port = 22): bool
     {

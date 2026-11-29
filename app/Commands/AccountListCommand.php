@@ -62,8 +62,8 @@ class AccountListCommand extends AccountCommand
     }
 
     /**
-     * Showing four characters of a short token would give
-     * away too much of it, so those only say it is saved.
+     * Showing four characters of a short token would give away
+     * too much of it, so those only say it is saved.
      */
     private function shortestTokenToHint(): int
     {

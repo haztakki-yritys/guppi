@@ -58,10 +58,10 @@ class UploadKeyPolicy
     }
 
     /**
-     * Uploading with a lock needs s3:PutObjectRetention, which also lets a key
-     * make an existing lock longer. A compliance lock can't be shortened, so
-     * a leaked key could lock backups for years, with you paying for them.
-     * The extra day covers rounding.
+     * Uploading with a lock needs s3:PutObjectRetention, which also lets
+     * a key make an existing lock longer. Compliance locks can't be
+     * shortened, so a leaked key could lock backups for years and
+     * you would keep paying. The extra day covers rounding.
      */
     public static function longestLockDays(BackupRetention $retention): int
     {

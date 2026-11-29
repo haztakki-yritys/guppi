@@ -18,8 +18,8 @@ use function Laravel\Prompts\select;
 use function Laravel\Prompts\text;
 
 /**
- * Tokens are saved once per account on this machine, and
- * each project remembers which account it uses.
+ * Tokens are saved once per account on this machine,
+ * and each project remembers which account it uses.
  */
 trait ChoosesAccount
 {

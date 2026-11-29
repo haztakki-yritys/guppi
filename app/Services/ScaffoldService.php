@@ -15,8 +15,9 @@ readonly class ScaffoldService
     ) {}
 
     /**
-     * A documentation address that never belongs to a real server,
-     * so Kamal can read the file before one exists.
+     * A documentation address that never belongs
+     * to a real server, so Kamal can read
+     * the file before one exists.
      */
     public static function placeholderHost(): string
     {

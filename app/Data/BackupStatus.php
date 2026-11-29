@@ -25,8 +25,8 @@ readonly class BackupStatus
     ) {}
 
     /**
-     * The server writes this file, so anything missing or unexpected is read
-     * as a failed backup rather than one that looks fine.
+     * The server writes this file, so anything missing or unexpected
+     * is read as a failed backup rather than one that looks fine.
      *
      * @param  Fluent<string, mixed>  $details
      */

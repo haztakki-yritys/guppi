@@ -249,7 +249,7 @@ it('lists the newest backups first', function () {
     $this
         ->artisan('backup:list', ['what' => 'database', '--no-interaction' => true])
         ->expectsOutputToContain(
-            '│ app-database-20261127T130000Z.sql.zst.age │ hourly  │ 5 MB │ 1 hour ago (27 Nov, 13:00) │',
+            '│ app-database-20261127T130000Z.sql.zst.age │ hourly  │ 5 MB │ 1 hour ago (27 Nov, 15:00) │',
         )
         ->doesntExpectOutputToContain('app-files')
         ->assertSuccessful();

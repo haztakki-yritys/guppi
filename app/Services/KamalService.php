@@ -76,8 +76,8 @@ class KamalService
     /**
      * Kamal reads your own known_hosts and trusts the first key it sees for a
      * host missing there, so every host gets the key committed with the
-     * project. A host Guppi has never checked is checked first, which
-     * in CI only succeeds when its key was committed.
+     * project. A host Guppi has never checked is checked first,
+     * which in CI only succeeds when its key was committed.
      */
     public function shareHostKey(Environment $environment): void
     {

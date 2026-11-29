@@ -25,8 +25,8 @@ readonly class SshService
     }
 
     /**
-     * Kamal checks host keys against your own known_hosts, so a key left there by an
-     * old server at the same address would stop it connecting to the new one.
+     * Kamal checks host keys against your own known_hosts, so a key left there by
+     * an old server at the same address would stop it connecting to the new one.
      */
     public function forgetHostKey(): void
     {
@@ -148,8 +148,9 @@ readonly class SshService
 
         $this->upload($script, $path, '0700');
 
-        // The script runs from a file rather than stdin, so a package
-        // that reads stdin cannot swallow the rest of it.
+        // The script runs from a file rather than
+        // stdin, so a package that reads stdin
+        // cannot swallow the rest of it.
         return $this->stream($this->withPrivileges([
             'sh',
             '-c',
@@ -277,8 +278,8 @@ readonly class SshService
 
     /**
      * A known hosts file kept with the project pins each server's
-     * key, so a fresh machine such as a GitHub runner never
-     * trusts whichever key it is shown first.
+     * key, so a fresh machine such as a GitHub runner checks it
+     * against that key instead of trusting whatever it sees.
      *
      * @return list<string>
      */
@@ -303,8 +304,8 @@ readonly class SshService
     }
 
     /**
-     * A CI runner has never met the server, so it only trusts the key
-     * committed with the project and never learns a new one.
+     * A CI runner has never met the server, so it only trusts the
+     * key committed with the project and never learns a new one.
      */
     private function isRunningInCi(): bool
     {

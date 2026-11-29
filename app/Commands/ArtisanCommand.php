@@ -32,9 +32,8 @@ class ArtisanCommand extends EnvironmentCommand
     }
 
     /**
-     * Artisan's own --force, as in migrate --force, must not
-     * skip Guppi's confirmation, so only a --force
-     * before the Artisan command counts.
+     * Artisan's own --force, as in migrate --force, must not skip Guppi's
+     * confirmation, so only a --force before the Artisan command counts.
      */
     #[\Override]
     protected function wasForced(): bool
@@ -60,8 +59,9 @@ class ArtisanCommand extends EnvironmentCommand
     }
 
     /**
-     * Guppi's own options come before the Artisan command, and everything
-     * from the command onwards is passed on as typed.
+     * Guppi's own options come before the Artisan
+     * command, and everything from the command
+     * onwards is passed on as typed.
      *
      * @return list<string>
      */

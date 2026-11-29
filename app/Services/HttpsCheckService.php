@@ -11,10 +11,10 @@ use Illuminate\Support\Sleep;
 readonly class HttpsCheckService
 {
     /**
-     * Kamal's proxy only asks Let's Encrypt for a certificate on
-     * the first HTTPS visit, so this visit is what gets one.
-     * It connects straight to the server, so a stale DNS
-     * answer on this machine can't get in the way.
+     * Kamal's proxy only asks Let's Encrypt for a certificate
+     * on the first HTTPS visit, so this visit is what gets
+     * one. It connects straight to the server, so a stale
+     * DNS answer on this machine can't get in the way.
      */
     public function answers(string $domain, string $address): bool
     {

@@ -37,7 +37,7 @@ it('shows the roles, the server and the queues', function () {
     $this
         ->artisan('status', ['--no-interaction' => true])
         ->expectsOutputToContain('qa · app on 203.0.113.10')
-        ->expectsOutputToContain('│ queue │ Restarting │ abc123def456 │ 2 hours ago (27 Nov, 12:00) │')
+        ->expectsOutputToContain('│ queue │ Restarting │ abc123def456 │ 2 hours ago (27 Nov, 14:00) │')
         ->expectsOutputToContain('45% used, 39.6 GB free')
         ->expectsOutputToContain('2 jobs waiting')
         ->assertSuccessful();

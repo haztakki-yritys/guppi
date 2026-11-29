@@ -171,9 +171,9 @@ readonly class SshConfigFile
     }
 
     /**
-     * Dotfiles often link ~/.ssh/config into a repository, so the link is
-     * kept and its target is written. SSH refuses a config that others
-     * can write, so the file is only ever readable by you.
+     * Dotfiles often link ~/.ssh/config into a repository, so the link
+     * is kept and its target is written. SSH refuses a config that
+     * others can write, so the file is only ever readable by you.
      *
      * @param  list<string>  $lines
      */

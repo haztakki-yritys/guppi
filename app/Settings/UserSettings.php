@@ -37,7 +37,7 @@ readonly class UserSettings
         }
 
         if (isset($settings['timezone']) && ! in_array($settings['timezone'], DateTimeZone::listIdentifiers(), true)) {
-            throw InvalidProjectSettingsException::invalid('timezone', "a time zone such as Europe/London in {$path}");
+            throw InvalidProjectSettingsException::invalid('timezone', "a time zone such as UTC in {$path}");
         }
 
         return new self($settings);

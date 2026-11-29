@@ -86,10 +86,10 @@ readonly class VolumeRestoreService
     }
 
     /**
-     * The environment's own copy of a volume. Previews have one volume each,
-     * and other environments use the name environment:add gives them,
-     * because falling back to the backed up name would overwrite
-     * production's files from a restore meant for QA.
+     * Previews have one volume each, and other environments use the
+     * name environment:add gives them, because falling back to the
+     * name in the backup would overwrite production's files with
+     * a restore meant for QA, or for any other environment.
      */
     public function targetVolumeFor(Environment $environment, string $volume): ?string
     {
@@ -158,9 +158,8 @@ readonly class VolumeRestoreService
     }
 
     /**
-     * The app keeps writing to its volumes while it runs, so it is
-     * stopped for the restore, then started again even when the
-     * restore fails.
+     * The app keeps writing to its volumes while it runs, so it is stopped
+     * for the restore, then started again even when the restore fails.
      *
      * @template TResult
      *

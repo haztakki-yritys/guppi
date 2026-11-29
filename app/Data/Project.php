@@ -252,7 +252,7 @@ readonly class Project
     private static function ensureTimezoneExists(mixed $timezone): void
     {
         if ($timezone !== null && ! in_array($timezone, DateTimeZone::listIdentifiers(), true)) {
-            throw InvalidProjectSettingsException::invalid('timezone', 'a time zone such as Europe/London');
+            throw InvalidProjectSettingsException::invalid('timezone', 'a time zone such as UTC');
         }
     }
 }

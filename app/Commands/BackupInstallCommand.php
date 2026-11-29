@@ -47,9 +47,9 @@ class BackupInstallCommand extends GuppiCommand
     }
 
     /**
-     * Retention edited by hand, or by a teammate, would otherwise lock
-     * new backups for longer than the upload key may, and every
-     * upload would be refused until someone noticed.
+     * Retention edited by hand, or by a teammate, would otherwise
+     * lock new backups for longer than the upload key may, and
+     * every upload would be refused until someone noticed.
      */
     private function keepLockLimitsInStep(ServerBackupService $backups, BucketConnectionService $storages): bool
     {

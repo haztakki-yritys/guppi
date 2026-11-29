@@ -96,9 +96,9 @@ readonly class DatabaseRestoreService
 
     /**
      * Previews have no MySQL of their own. Their database lives in the
-     * base environment's MySQL. The database is emptied first, so
-     * tables added since the backup can't survive the
-     * restore and trip up the next migration.
+     * base environment's MySQL. The database is emptied first,
+     * so tables added since the backup can't survive
+     * the restore and trip up the next migration.
      *
      * @return list<string>
      */

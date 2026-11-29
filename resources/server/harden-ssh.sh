@@ -1,8 +1,8 @@
 set -euo pipefail
 
-# sshd uses the first value it reads, and Ubuntu's cloud-init
-# file at 50-cloud-init.conf can turn passwords back on,
-# so this file is named to sort first.
+# sshd keeps the first value it reads, and the 50-cloud-init.conf
+# file Ubuntu ships can turn passwords back on, so this file
+# is named to sort first and be read before that one.
 cat > /etc/ssh/sshd_config.d/10-guppi.conf << SSH
 PermitRootLogin no
 PasswordAuthentication no

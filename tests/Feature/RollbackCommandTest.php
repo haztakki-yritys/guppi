@@ -25,7 +25,7 @@ it('offers the earlier releases to go back to', function () {
         ->artisan('rollback')
         ->expectsChoice('Which environment?', 'qa', ['production', 'qa'])
         ->expectsChoice('Which release?', '0ld0ld0ld0ld0ld0', [
-            '0ld0ld0ld0ld0ld0' => '0ld0ld0ld0ld, deployed 1 day ago (26 Nov, 14:00)',
+            '0ld0ld0ld0ld0ld0' => '0ld0ld0ld0ld, deployed 1 day ago (26 Nov, 16:00)',
         ])
         ->expectsOutputToContain('“qa” is back on 0ld0ld0ld0ld0ld0.')
         ->assertSuccessful();

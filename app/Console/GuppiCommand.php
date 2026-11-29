@@ -120,8 +120,8 @@ abstract class GuppiCommand extends Command
     }
 
     /**
-     * Commands that need a guppi.yml are left out of the list in any
-     * other folder, so a new user sees where to start.
+     * Commands that need a guppi.yml are left out of the list in
+     * any other folder, so a new user sees where to start.
      */
     private function projectIsMissing(): bool
     {

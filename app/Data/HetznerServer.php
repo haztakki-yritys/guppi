@@ -36,8 +36,9 @@ readonly class HetznerServer
     }
 
     /**
-     * Hetzner gives each server a /64 network, and the server
-     * itself answers on the first address in it.
+     * Hetzner gives each server a /64 network,
+     * and the server itself answers on
+     * the first address in it.
      */
     public function ipv6Address(): ?string
     {

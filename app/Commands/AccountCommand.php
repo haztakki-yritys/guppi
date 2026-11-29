@@ -92,13 +92,13 @@ abstract class AccountCommand extends GuppiCommand
     }
 
     /**
-     * Without a terminal the token comes from the environment variable of
-     * the same name, so a script can set a machine up without the
-     * token ever showing in its command line or history.
+     * Without a terminal the token comes from the environment variable
+     * of the same name, so a script can set a machine up without
+     * the token ever showing in its command line or history.
      */
     /**
-     * Every token is read before any is saved, so a missing one never
-     * leaves a half made account behind.
+     * Every token is read before any is saved, so a missing
+     * one never leaves a half made account behind.
      *
      * @param  list<AccountToken>  $tokens
      */
@@ -136,8 +136,8 @@ abstract class AccountCommand extends GuppiCommand
     }
 
     /**
-     * Account commands also work outside a project, so a missing
-     * guppi.yml only means there is none to mark.
+     * Account commands work outside a project too, so a
+     * missing guppi.yml means there's nothing to mark.
      */
     protected function currentProject(): ?Project
     {

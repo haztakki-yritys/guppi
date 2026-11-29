@@ -15,8 +15,8 @@ it('shows log times in the display time zone', function () {
 
     $this
         ->artisan('logs', ['--no-interaction' => true])
-        ->expectsOutputToContain('27 Nov 13:45:10  Order placed')
-        ->expectsOutputToContain('27 Nov 13:46:00  Payment taken')
+        ->expectsOutputToContain('27 Nov 15:45:10  Order placed')
+        ->expectsOutputToContain('27 Nov 15:46:00  Payment taken')
         ->assertSuccessful();
 });
 
