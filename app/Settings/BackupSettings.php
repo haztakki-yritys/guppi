@@ -11,6 +11,7 @@ readonly class BackupSettings
 {
     /**
      * @param  list<string>  $volumes
+     * @param  list<string>  $excludedVolumes
      * @param  list<string>  $alertRecipients
      * @param  list<string>  $verifyTables
      * @param  Collection<string, BackupDestination>  $destinations
@@ -21,6 +22,7 @@ readonly class BackupSettings
         public string $mysqlAccessory,
         public string $databaseSchedule,
         public array $volumes,
+        public array $excludedVolumes,
         public string $filesSchedule,
         public BackupRetention $retention,
         public int $keepOnServer,
@@ -43,6 +45,7 @@ readonly class BackupSettings
             mysqlAccessory: $settings['database']['accessory'] ?? 'mysql',
             databaseSchedule: $settings['database']['schedule'] ?? 'hourly',
             volumes: $settings['files']['volumes'] ?? [],
+            excludedVolumes: $settings['files']['excluded_volumes'] ?? [],
             filesSchedule: $settings['files']['schedule'] ?? '*-*-* 03:00:00',
             retention: BackupRetention::fromSettings($settings['retention'] ?? []),
             keepOnServer: (int) ($settings['keep_on_server'] ?? 3),
@@ -120,13 +123,15 @@ readonly class BackupSettings
             'a Kamal accessory name',
         );
 
-        foreach ($this->volumes as $volume) {
-            $this->ensureMatches(
-                'backups.files.volumes',
-                $volume,
-                '/^[A-Za-z0-9][A-Za-z0-9_.-]*$/D',
-                'a list of Docker volume names',
-            );
+        foreach (['volumes' => $this->volumes, 'excluded_volumes' => $this->excludedVolumes] as $key => $volumes) {
+            foreach ($volumes as $volume) {
+                $this->ensureMatches(
+                    "backups.files.{$key}",
+                    $volume,
+                    '/^[A-Za-z0-9][A-Za-z0-9_.-]*$/D',
+                    'a list of Docker volume names',
+                );
+            }
         }
 
         if ($this->publicKey !== null) {

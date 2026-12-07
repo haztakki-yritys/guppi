@@ -11,7 +11,7 @@ use Illuminate\Console\Attributes\Signature;
 use function Laravel\Prompts\info;
 
 #[NeedsProject]
-#[Signature('account:use {provider? : hetzner or cloudflare} {name? : The saved account this project should use}')]
+#[Signature('account:use {provider? : hetzner or cloudflare, or leave it out to find the account by name} {name? : The saved account this project should use}')]
 #[Description('Choose which saved account this project uses.')]
 class AccountUseCommand extends AccountCommand
 {
@@ -19,7 +19,7 @@ class AccountUseCommand extends AccountCommand
     {
         $this->project();
 
-        $provider = $this->chosenProvider();
+        $provider = $this->chosenProvider('name');
 
         $name = $this->savedAccount($provider, 'name', "Which {$provider->label()} account should this project use?");
 

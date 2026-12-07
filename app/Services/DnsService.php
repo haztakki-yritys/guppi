@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\Http;
 readonly class DnsService
 {
     public function __construct(
-        private SecretService $secrets,
+        private SecretService $secretService,
     ) {}
 
     public function zoneFor(string $domain): Zone
@@ -101,6 +101,59 @@ readonly class DnsService
         $this->successful($this->request()->patch("zones/{$zone->id}/settings/ssl", ['value' => $mode->value]));
     }
 
+    public function redirectHost(Zone $zone, string $from, string $to): void
+    {
+        $rule = [
+            'action' => 'redirect',
+            'action_parameters' => [
+                'from_value' => [
+                    'preserve_query_string' => true,
+                    'status_code' => 301,
+                    'target_url' => ['expression' => "concat(\"https://{$to}\", http.request.uri.path)"],
+                ],
+            ],
+            'description' => "Redirect {$from} to {$to}. Managed by Guppi",
+            'expression' => "(http.host eq \"{$from}\")",
+        ];
+
+        $entrypoint = "zones/{$zone->id}/rulesets/phases/http_request_dynamic_redirect/entrypoint";
+
+        $response = $this->ensureTokenMayEditRedirects($this->request()->get($entrypoint));
+
+        if ($response->status() === 404) {
+            $this->successful($this->ensureTokenMayEditRedirects($this->request()->put($entrypoint, ['rules' => [$rule]])));
+
+            return;
+        }
+
+        $ruleset = $this->successful($response)->json('result');
+
+        if (Collection::make($ruleset['rules'] ?? [])->contains('expression', $rule['expression'])) {
+            return;
+        }
+
+        $this->successful($this->ensureTokenMayEditRedirects($this->request()->post(
+            "zones/{$zone->id}/rulesets/{$ruleset['id']}/rules",
+            $rule,
+        )));
+    }
+
+    /**
+     * The token has already read the zone, so a refusal
+     * here means it lacks the permission redirect rules need.
+     */
+    private function ensureTokenMayEditRedirects(Response $response): Response
+    {
+        if ($response->status() === 403) {
+            throw CloudflareRequestException::missingPermissions(
+                ['Single Redirect Edit'],
+                $this->secretService->locationOf(AccountToken::Cloudflare),
+            );
+        }
+
+        return $response;
+    }
+
     /**
      * @return Collection<int, Zone>
      */
@@ -147,7 +200,7 @@ readonly class DnsService
     private function successful(Response $response): Response
     {
         if (CloudflareRequestException::isTokenProblem($response)) {
-            throw CloudflareRequestException::tokenRefused($this->secrets->locationOf(AccountToken::Cloudflare));
+            throw CloudflareRequestException::tokenRefused($this->secretService->locationOf(AccountToken::Cloudflare));
         }
 
         if ($response->failed()) {
@@ -160,7 +213,7 @@ readonly class DnsService
     private function request(): PendingRequest
     {
         return Http::baseUrl('https://api.cloudflare.com/client/v4')
-            ->withToken($this->secrets->get('CLOUDFLARE_API_TOKEN'))
+            ->withToken($this->secretService->get('CLOUDFLARE_API_TOKEN'))
             ->acceptJson()
             ->asJson();
     }

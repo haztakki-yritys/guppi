@@ -19,7 +19,7 @@ use function Laravel\Prompts\text;
 #[Description('Choose who gets an email when a backup fails.')]
 class BackupAlertsCommand extends GuppiCommand
 {
-    public function handle(SecretService $secrets): int
+    public function handle(SecretService $secretService): int
     {
         $emails = match (true) {
             (bool) $this->option('none') => [],
@@ -34,7 +34,7 @@ class BackupAlertsCommand extends GuppiCommand
         }
 
         if ($emails !== []) {
-            $this->askForMissingMailSettings($secrets);
+            $this->askForMissingMailSettings($secretService);
         }
 
         new SettingsFile($this->project())->update(function (array $settings) use ($emails) {
@@ -52,20 +52,20 @@ class BackupAlertsCommand extends GuppiCommand
      * The server sends alerts through SMTP, such as a Cloudflare or
      * Postmark account, so install needs these before it can run.
      */
-    private function askForMissingMailSettings(SecretService $secrets): void
+    private function askForMissingMailSettings(SecretService $secretService): void
     {
         if (! $this->input->isInteractive()) {
             return;
         }
 
         foreach ($this->mailSettings() as $name => [$label, $hint, $secret]) {
-            if ($secrets->find($name) !== null) {
+            if ($secretService->find($name) !== null) {
                 continue;
             }
 
             $ask = $secret ? password(...) : text(...);
 
-            $secrets->put($name, trim($ask($label, required: true, hint: $hint)));
+            $secretService->put($name, trim($ask($label, required: true, hint: $hint)));
         }
     }
 

@@ -29,7 +29,7 @@ use function Laravel\Prompts\text;
 use function Laravel\Prompts\warning;
 
 #[WorksWithoutProject]
-#[Signature('init {--name= : The project’s name, used for its server and in Cloudflare Access}')]
+#[Signature('init {--name= : The project’s name, used for Kamal’s service and image and in Cloudflare Access}')]
 #[Description('Set up Guppi in this folder, with a guppi.yml and everything Kamal needs.')]
 class InitCommand extends GuppiCommand
 {
@@ -59,7 +59,7 @@ class InitCommand extends GuppiCommand
 
         $this->askForMissingTokens(AccountToken::Hetzner);
 
-        note('Next, run guppi server:create to create a server in Hetzner Cloud.');
+        note('Next, run guppi server:create to create a server in Hetzner Cloud, or to share one another project already uses.');
 
         return self::SUCCESS;
     }
@@ -72,7 +72,7 @@ class InitCommand extends GuppiCommand
                 default: Str::slug(basename($root)),
                 required: true,
                 validate: fn (string $value) => Str::slug($value) === '' ? 'Use at least one letter or number.' : null,
-                hint: 'Guppi names the server and everything it creates in Cloudflare after it.',
+                hint: 'Kamal and Cloudflare Access name things after it. guppi server:create asks for the server’s name separately.',
             ),
         );
 
@@ -99,7 +99,7 @@ class InitCommand extends GuppiCommand
                 'environments' => [
                     'production' => ['protected' => true, 'branch' => $this->currentBranch($root)],
                 ],
-                'server' => ['name' => $name, 'user' => 'guppi'],
+                'server' => ['user' => 'guppi'],
                 ...(AppType::in($root) === AppType::Laravel ? ['laravel' => ['role' => 'web']] : []),
             ],
             4,
@@ -112,9 +112,13 @@ class InitCommand extends GuppiCommand
      */
     private function setUpKamal(string $root, string $name): array
     {
-        $scaffold = new ScaffoldService($root);
+        $scaffoldService = new ScaffoldService($root);
 
-        return $scaffold->needsDeployFile() ? $scaffold->write($name, ServerSettings::fromSettings([])->user) : [];
+        if (! $scaffoldService->needsDeployFile()) {
+            return [];
+        }
+
+        return $scaffoldService->write($name, ServerSettings::fromSettings([])->user);
     }
 
     /**

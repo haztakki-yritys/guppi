@@ -39,6 +39,30 @@ class UnknownAccountException extends RuntimeException implements ReportedToUser
         return new self("“{$provider}” is not a provider Guppi knows. Use hetzner or cloudflare.");
     }
 
+    public static function unknownProviderOrAccount(string $name): self
+    {
+        return new self(
+            "“{$name}” is not a provider Guppi knows or a saved account. Use hetzner or cloudflare, or the name of a saved account.",
+        );
+    }
+
+    /**
+     * @param  list<AccountProvider>  $providers
+     */
+    public static function ambiguous(string $name, array $providers, string $command): self
+    {
+        $labels = Arr::join(array_map(fn (AccountProvider $provider) => $provider->label(), $providers), ', ', ' and ');
+
+        return new self(
+            "{$labels} both have an account called “{$name}”. Name the provider too, such as guppi {$command} {$providers[0]->value} {$name}.",
+        );
+    }
+
+    public static function tooManyArguments(string $command): self
+    {
+        return new self("guppi {$command} was given more arguments than it takes.");
+    }
+
     public static function needsTokenInEnvironment(AccountToken $token): self
     {
         return new self(

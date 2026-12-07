@@ -9,6 +9,7 @@ use App\Data\BackupStatus;
 use App\Data\ServerTimer;
 use App\Enums\BackupContent;
 use App\Enums\BackupResult;
+use App\Files\DeployFileVolumes;
 use App\Services\DateFormatService;
 use App\Services\ServerBackupService;
 use App\Services\TimerService;
@@ -25,11 +26,14 @@ use function Laravel\Prompts\warning;
 #[Description('Show how the latest backups went and when the next ones run.')]
 class BackupStatusCommand extends GuppiCommand
 {
-    public function handle(ServerBackupService $backups, TimerService $timers, DateFormatService $dates): int
-    {
+    public function handle(
+        DateFormatService $dateFormatService,
+        ServerBackupService $serverBackupService,
+        TimerService $timerService,
+    ): int {
         [$statuses, $serverTimers] = spin(fn () => [
-            $backups->statuses(),
-            $timers->for($backups->deployment()->server)->keyBy(fn (ServerTimer $timer) => $timer->unit),
+            $serverBackupService->statuses(),
+            $timerService->for($serverBackupService->deployment()->server)->keyBy(fn (ServerTimer $timer) => $timer->unit),
         ], 'Checking the backups…');
 
         if ($statuses->isEmpty()) {
@@ -44,17 +48,32 @@ class BackupStatusCommand extends GuppiCommand
                 ->map(fn (BackupStatus $status) => [
                     $status->content->label(),
                     $this->resultLabel($status, $serverTimers),
-                    $dates->relativeWithExact($status->finishedAt),
+                    $dateFormatService->relativeWithExact($status->finishedAt),
                     FileSize::forHumans($status->sizeInBytes),
-                    $this->nextRunLabel($serverTimers, $status->content, $dates),
+                    $this->nextRunLabel($serverTimers, $status->content, $dateFormatService),
                 ])
                 ->values()
                 ->all(),
         );
 
+        $this->warnAboutVolumesNotBackedUp();
+
         $healthy = $statuses->every(fn (BackupStatus $status) => $this->isHealthy($status, $serverTimers));
 
         return $healthy ? self::SUCCESS : self::FAILURE;
+    }
+
+    private function warnAboutVolumesNotBackedUp(): void
+    {
+        $backups = $this->project()->backups();
+
+        $mounted = new DeployFileVolumes($this->project())->for(
+            $this->project()->environment($backups->environmentName()),
+        );
+
+        foreach (array_diff($mounted ?? [], $backups->volumes, $backups->excludedVolumes) as $volume) {
+            warning("“{$volume}” isn’t backed up. Run guppi backup:install to choose whether the files backup includes it.");
+        }
     }
 
     /**
@@ -90,11 +109,11 @@ class BackupStatusCommand extends GuppiCommand
     /**
      * @param  Collection<string, ServerTimer>  $timers
      */
-    private function nextRunLabel(Collection $timers, BackupContent $content, DateFormatService $dates): string
+    private function nextRunLabel(Collection $timers, BackupContent $content, DateFormatService $dateFormatService): string
     {
         $nextRunAt = $timers->get($content->timerName())?->nextRunAt;
 
-        return $nextRunAt ? $dates->relative($nextRunAt) : 'Not scheduled';
+        return $nextRunAt ? $dateFormatService->exact($nextRunAt) : 'Not scheduled';
     }
 
     /**

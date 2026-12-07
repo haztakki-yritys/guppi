@@ -11,13 +11,13 @@ use Illuminate\Console\Attributes\Signature;
 use function Laravel\Prompts\info;
 use function Laravel\Prompts\note;
 
-#[Signature('account:rename {provider? : hetzner or cloudflare} {from? : The account’s current name} {to? : Its new name}')]
+#[Signature('account:rename {provider? : hetzner or cloudflare, or leave it out to find the account by name} {from? : The account’s current name} {to? : Its new name}')]
 #[Description('Rename an account saved on this machine.')]
 class AccountRenameCommand extends AccountCommand
 {
     public function handle(): int
     {
-        $provider = $this->chosenProvider();
+        $provider = $this->chosenProvider('from');
 
         $from = $this->savedAccount($provider, 'from', "Which {$provider->label()} account should be renamed?");
 

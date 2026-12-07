@@ -31,6 +31,7 @@ use function Laravel\Prompts\confirm;
 use function Laravel\Prompts\error;
 use function Laravel\Prompts\info;
 use function Laravel\Prompts\note;
+use function Laravel\Prompts\select;
 use function Laravel\Prompts\spin;
 use function Laravel\Prompts\text;
 use function Laravel\Prompts\warning;
@@ -39,29 +40,33 @@ use function Laravel\Prompts\warning;
 #[Description('Point domains at an environment’s server through Cloudflare and serve them over HTTPS.')]
 class DomainAddCommand extends EnvironmentCommand
 {
+    private ?Domain $wwwToRedirect = null;
+
     public function handle(
-        DnsService $dns,
-        KamalService $kamal,
-        HetznerService $hetzner,
-        SecretService $secrets,
-        HttpsCheckService $https,
-        GitService $git,
+        DnsService $dnsService,
+        GitService $gitService,
+        HetznerService $hetznerService,
+        HttpsCheckService $httpsCheckService,
+        KamalService $kamalService,
+        SecretService $secretService,
     ): int {
         $this->ensureNotAPreview();
 
         $this->askForMissingTokens(AccountToken::Cloudflare);
 
-        $domains = $this->domains($dns);
+        $domains = $this->domains($dnsService);
 
         $this->ensureEnvironmentChangeIsConfirmed('point ' . $this->namesOf($domains) . ' at it');
 
-        $addresses = $this->serverAddresses($kamal, $hetzner, $secrets);
+        $addresses = $this->serverAddresses($hetznerService, $kamalService, $secretService);
 
-        $existingRecords = $this->existingRecords($dns, $domains);
+        $existingRecords = $this->existingRecords($dnsService, $domains);
 
         $this->ensureReplacementsAreConfirmed($this->conflictingRecords($existingRecords, $addresses));
 
-        $this->pointDomainsAt($dns, $domains, $existingRecords, $addresses);
+        $this->redirectWww($dnsService, $addresses);
+
+        $this->pointDomainsAt($dnsService, $domains, $existingRecords, $addresses);
 
         info(
             $this->namesOf($domains)
@@ -78,39 +83,61 @@ class DomainAddCommand extends EnvironmentCommand
             return self::FAILURE;
         }
 
+        $dnsOnly = $this->domainsLeftDnsOnly($domains, $existingRecords);
+
+        $this->ensureProxiedZonesReachServerOverHttps(
+            $dnsService,
+            $domains->reject(fn (Domain $domain) => $dnsOnly->contains('name', $domain->name)),
+        );
+
         if (! $this->input->isInteractive() || ! confirm('Deploy now, so the site answers on the new addresses?')) {
-            note(
-                'Run guppi deploy when you are ready, then run this again to check HTTPS and offer the Cloudflare proxy.',
-            );
+            $this->explainHowToFinish($dnsOnly);
 
             return self::SUCCESS;
         }
 
-        $git->ensureSomethingIsCommitted();
+        $gitService->ensureSomethingIsCommitted();
 
-        $exitCode = $kamal->deploy($this->environment(), $this->outputWriter());
+        $exitCode = $kamalService->deploy($this->environment(), $this->outputWriter());
 
         if ($exitCode !== self::SUCCESS) {
             return $exitCode;
         }
 
-        if (! $this->ensureEveryDomainAnswers($https, $domains, $addresses[DnsRecordType::A->value])) {
+        if (! $this->ensureEveryDomainAnswers($httpsCheckService, $domains, $dnsOnly, $addresses[DnsRecordType::A->value])) {
             return self::FAILURE;
         }
 
-        $this->offerCloudflareProxy(
-            $dns,
-            $this->domainsNotYetProxied($domains, $existingRecords, $addresses),
-            $addresses,
-        );
+        $this->offerCloudflareProxy($dnsService, $dnsOnly, $addresses);
 
         return self::SUCCESS;
     }
 
     /**
+     * @param  Collection<int, Domain>  $dnsOnly
+     */
+    private function explainHowToFinish(Collection $dnsOnly): void
+    {
+        if ($dnsOnly->isEmpty()) {
+            note('Run guppi deploy when you are ready, then run this again to check HTTPS.');
+
+            return;
+        }
+
+        note(
+            $this->namesOf($dnsOnly)
+            . ($dnsOnly->count() === 1 ? ' stays' : ' stay')
+            . ' DNS only until the server has a certificate. Run guppi deploy, then guppi domain:add '
+            . $dnsOnly->pluck('name')->join(' ')
+            . ($this->isDefaultEnvironment() ? '' : " -e {$this->environment()->name}")
+            . ' to check HTTPS and send visitors through Cloudflare.',
+        );
+    }
+
+    /**
      * @return Collection<int, Domain>
      */
-    private function domains(DnsService $dns): Collection
+    private function domains(DnsService $dnsService): Collection
     {
         $names = Collection::make($this->argument('domains') ?: [$this->askForDomain()])
             ->map(fn (string $name) => Str::lower(trim($name)))
@@ -120,24 +147,67 @@ class DomainAddCommand extends EnvironmentCommand
         $names->each($this->ensureIsDomain(...));
 
         $domains = spin(fn () => $names->map(
-            fn (string $name) => new Domain($name, $dns->zoneFor($name)),
+            fn (string $name) => new Domain($name, $dnsService->zoneFor($name)),
         ), 'Finding the domains in Cloudflare…');
 
-        return $this->argument('domains') === [] ? $this->withCompanion($domains->first()) : $domains;
+        return $domains->count() === 1 ? $this->withCompanion($dnsService, $domains->first()) : $domains;
     }
 
     /**
      * @return Collection<int, Domain>
      */
-    private function withCompanion(Domain $domain): Collection
+    private function withCompanion(DnsService $dnsService, Domain $domain): Collection
     {
         $companion = $domain->companion();
 
-        if ($companion === null || ! confirm("Also serve {$companion}?")) {
+        if ($companion === null) {
             return Collection::make([$domain]);
         }
 
-        return Collection::make([$domain, new Domain($companion, $domain->zone)]);
+        $companion = new Domain($companion, $domain->zone);
+
+        if (! $domain->isApex()) {
+            return Collection::make(
+                $this->input->isInteractive() && confirm("Also serve {$companion->name}?")
+                    ? [$domain, $companion]
+                    : [$domain],
+            );
+        }
+
+        $wwwRecords = spin(
+            fn () => $dnsService->addressRecords($domain->zone, $companion->name),
+            "Checking {$companion->name} in Cloudflare…",
+        );
+
+        return match ($this->chooseWhatWwwDoes($domain, $companion, $wwwRecords)) {
+            'serve' => Collection::make([$domain, $companion]),
+            'redirect' => tap(Collection::make([$domain]), fn () => $this->wwwToRedirect = $companion),
+            default => Collection::make([$domain]),
+        };
+    }
+
+    /**
+     * @param  Collection<int, DnsRecord>  $wwwRecords
+     */
+    private function chooseWhatWwwDoes(Domain $domain, Domain $www, Collection $wwwRecords): string
+    {
+        if (! $this->input->isInteractive()) {
+            if ($wwwRecords->isNotEmpty()) {
+                note("{$www->name} is in Cloudflare too. Run guppi domain:add {$www->name} to serve it here as well.");
+            }
+
+            return 'leave';
+        }
+
+        if ($wwwRecords->isNotEmpty()) {
+            note("{$www->name} already has these records in Cloudflare.\n" . $wwwRecords->map->label()->join("\n"));
+        }
+
+        return (string) select("What should {$www->name} do?", [
+            'serve' => 'Serve the site too',
+            'redirect' => "Redirect visitors to {$domain->name}",
+            'leave' => $wwwRecords->isEmpty() ? 'Nothing for now' : 'Keep its records as they are',
+        ]);
     }
 
     /**
@@ -152,10 +222,10 @@ class DomainAddCommand extends EnvironmentCommand
      * @param  Collection<int, Domain>  $domains
      * @return array<string, Collection<int, DnsRecord>>
      */
-    private function existingRecords(DnsService $dns, Collection $domains): array
+    private function existingRecords(DnsService $dnsService, Collection $domains): array
     {
         return spin(fn () => $domains->mapWithKeys(fn (Domain $domain) => [
-            $domain->name => $dns->addressRecords($domain->zone, $domain->name),
+            $domain->name => $dnsService->addressRecords($domain->zone, $domain->name),
         ])->all(), 'Reading the DNS records…');
     }
 
@@ -214,7 +284,7 @@ class DomainAddCommand extends EnvironmentCommand
      * @param  array<string, string>  $addresses
      */
     private function pointDomainsAt(
-        DnsService $dns,
+        DnsService $dnsService,
         Collection $domains,
         array $existingRecords,
         array $addresses,
@@ -223,19 +293,57 @@ class DomainAddCommand extends EnvironmentCommand
             fn (DnsRecord $record) => $record->is(DnsRecordType::Cname),
         );
 
-        $this->deleteRecords($dns, $cnames);
+        $this->deleteRecords($dnsService, $cnames);
 
-        $this->createMissingRecords($dns, $domains, $existingRecords, $addresses);
+        $this->createMissingRecords($dnsService, $domains, $existingRecords, $addresses);
 
-        $this->deleteRecords($dns, $others);
+        $this->deleteRecords($dnsService, $others);
+    }
+
+    /**
+     * @param  array<string, string>  $addresses
+     */
+    private function redirectWww(DnsService $dnsService, array $addresses): void
+    {
+        if ($this->wwwToRedirect === null) {
+            return;
+        }
+
+        $www = $this->wwwToRedirect;
+
+        spin(
+            fn () => $dnsService->redirectHost($www->zone, $www->name, $www->zone->name),
+            "Redirecting {$www->name} to {$www->zone->name}…",
+        );
+
+        $records = spin(fn () => $dnsService->addressRecords($www->zone, $www->name), 'Reading the DNS records…');
+
+        if ($records->isEmpty()) {
+            foreach ($addresses as $type => $address) {
+                spin(fn () => $dnsService->createRecord(
+                    $www->zone,
+                    DnsRecordType::from($type),
+                    $www->name,
+                    $address,
+                    proxied: true,
+                ), "Pointing {$www->name} at {$address}…");
+            }
+        } elseif (! $this->isProxiedNow($records)) {
+            $records->each(fn (DnsRecord $record) => spin(fn () => $dnsService->changeProxy(
+                $record,
+                proxied: true,
+            ), "Sending {$www->name} through Cloudflare…"));
+        }
+
+        info("{$www->name} redirects to {$www->zone->name} with a Cloudflare redirect rule.");
     }
 
     /**
      * @param  Collection<int, DnsRecord>  $records
      */
-    private function deleteRecords(DnsService $dns, Collection $records): void
+    private function deleteRecords(DnsService $dnsService, Collection $records): void
     {
-        $records->each(fn (DnsRecord $record) => spin(fn () => $dns->deleteRecord(
+        $records->each(fn (DnsRecord $record) => spin(fn () => $dnsService->deleteRecord(
             $record,
         ), "Removing {$record->label()}…"));
     }
@@ -246,7 +354,7 @@ class DomainAddCommand extends EnvironmentCommand
      * @param  array<string, string>  $addresses
      */
     private function createMissingRecords(
-        DnsService $dns,
+        DnsService $dnsService,
         Collection $domains,
         array $existingRecords,
         array $addresses,
@@ -258,7 +366,7 @@ class DomainAddCommand extends EnvironmentCommand
                 );
 
                 if (! $exists) {
-                    spin(fn () => $dns->createRecord(
+                    spin(fn () => $dnsService->createRecord(
                         $domain->zone,
                         DnsRecordType::from($type),
                         $domain->name,
@@ -332,12 +440,18 @@ class DomainAddCommand extends EnvironmentCommand
 
     /**
      * @param  Collection<int, Domain>  $domains
+     * @param  Collection<int, Domain>  $dnsOnly
      */
-    private function ensureEveryDomainAnswers(HttpsCheckService $https, Collection $domains, string $address): bool
-    {
-        [$answering, $failed] = $domains->partition(fn (Domain $domain) => spin(fn () => $https->answers(
+    private function ensureEveryDomainAnswers(
+        HttpsCheckService $httpsCheckService,
+        Collection $domains,
+        Collection $dnsOnly,
+        string $address,
+    ): bool {
+        [$answering, $failed] = $domains->partition(fn (Domain $domain) => spin(fn () => $httpsCheckService->answers(
             $domain->name,
             $address,
+            proxied: ! $dnsOnly->contains('name', $domain->name),
         ), "Getting a certificate for {$domain->name} from Let’s Encrypt…"));
 
         $answering->each(fn (Domain $domain) => info("https://{$domain->name} works."));
@@ -354,20 +468,18 @@ class DomainAddCommand extends EnvironmentCommand
     }
 
     /**
+     * A name Cloudflare already proxied keeps the proxy, since a server
+     * behind guppi server:firewall only lets Cloudflare reach it, so
+     * only names that were DNS only wait for the certificate.
+     *
      * @param  Collection<int, Domain>  $domains
      * @param  array<string, Collection<int, DnsRecord>>  $existingRecords
-     * @param  array<string, string>  $addresses
      * @return Collection<int, Domain>
      */
-    private function domainsNotYetProxied(Collection $domains, array $existingRecords, array $addresses): Collection
+    private function domainsLeftDnsOnly(Collection $domains, array $existingRecords): Collection
     {
         return $domains
-            ->reject(fn (Domain $domain) => array_all($addresses, fn (
-                string $address,
-                string $type,
-            ) => $existingRecords[$domain->name]->contains(
-                fn (DnsRecord $record) => $record->type === $type && $record->pointsAt($address) && $record->proxied,
-            )))
+            ->reject(fn (Domain $domain) => $this->isProxiedNow($existingRecords[$domain->name]))
             ->values();
     }
 
@@ -413,18 +525,21 @@ class DomainAddCommand extends EnvironmentCommand
     /**
      * @return array{A: string, AAAA?: string}
      */
-    private function serverAddresses(KamalService $kamal, HetznerService $hetzner, SecretService $secrets): array
-    {
+    private function serverAddresses(
+        HetznerService $hetznerService,
+        KamalService $kamalService,
+        SecretService $secretService,
+    ): array {
         $kamalHost = spin(
-            fn () => $kamal->configuration($this->environment())->primaryHost,
+            fn () => $kamalService->configuration($this->environment())->primaryHost,
             'Reading Kamal’s settings…',
         );
 
         $kamalAddress = filter_var($kamalHost, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) ?: null;
 
         $server =
-            $this->hetznerServerName() !== null && $secrets->find('HCLOUD_TOKEN') !== null
-                ? spin(fn () => $hetzner->findServer($this->hetznerServerName()), 'Looking for the server in Hetzner…')
+            $this->hetznerServerName() !== null && $secretService->find('HCLOUD_TOKEN') !== null
+                ? spin(fn () => $hetznerService->findServer($this->hetznerServerName()), 'Looking for the server in Hetzner…')
                 : null;
 
         if ($server !== null && ($kamalAddress === null || $kamalAddress === $server->ipv4)) {
@@ -461,7 +576,7 @@ class DomainAddCommand extends EnvironmentCommand
      * @param  Collection<int, Domain>  $domains
      * @param  array<string, string>  $addresses
      */
-    private function offerCloudflareProxy(DnsService $dns, Collection $domains, array $addresses): void
+    private function offerCloudflareProxy(DnsService $dnsService, Collection $domains, array $addresses): void
     {
         $domains
             ->reject(fn (Domain $domain) => $domain->isCoveredByCloudflaresCertificate())
@@ -483,7 +598,7 @@ class DomainAddCommand extends EnvironmentCommand
         $zones = $domains->pluck('zone')->unique('id');
 
         if (
-            ! $wantsProxy || ! $zones->every(fn (Zone $zone) => $this->ensureSslModeReachesServerOverHttps($dns, $zone))
+            ! $wantsProxy || ! $zones->every(fn (Zone $zone) => $this->ensureSslModeReachesServerOverHttps($dnsService, $zone))
         ) {
             note('The domains stay DNS only.');
 
@@ -491,14 +606,14 @@ class DomainAddCommand extends EnvironmentCommand
         }
 
         foreach ($domains as $domain) {
-            $dns
+            $dnsService
                 ->addressRecords($domain->zone, $domain->name)
                 ->filter(
                     fn (DnsRecord $record) => (
                         isset($addresses[$record->type]) && $record->pointsAt($addresses[$record->type])
                     ),
                 )
-                ->each(fn (DnsRecord $record) => spin(fn () => $dns->changeProxy(
+                ->each(fn (DnsRecord $record) => spin(fn () => $dnsService->changeProxy(
                     $record,
                     proxied: true,
                 ), "Sending {$domain->name} through Cloudflare…"));
@@ -507,14 +622,36 @@ class DomainAddCommand extends EnvironmentCommand
         info('Visitors now reach ' . $this->namesOf($domains) . ' through Cloudflare.');
     }
 
-    private function ensureSslModeReachesServerOverHttps(DnsService $dns, Zone $zone): bool
+    /**
+     * A name that stays proxied gets its certificate through Cloudflare,
+     * which only asks the server for HTTPS in the Full modes.
+     *
+     * @param  Collection<int, Domain>  $proxied
+     */
+    private function ensureProxiedZonesReachServerOverHttps(DnsService $dnsService, Collection $proxied): void
     {
-        $mode = spin(fn () => $dns->sslMode($zone), 'Checking Cloudflare’s SSL/TLS mode…');
+        foreach ($proxied->pluck('zone')->unique('id') as $zone) {
+            $mode = spin(fn () => $dnsService->sslMode($zone), 'Checking Cloudflare’s SSL/TLS mode…');
 
-        if ($mode->usesHttpsToTheServer()) {
-            return true;
+            if ($mode->usesHttpsToTheServer() || ($this->input->isInteractive() && $this->offerStrictSslMode($dnsService, $zone, $mode))) {
+                continue;
+            }
+
+            warning(
+                "Cloudflare’s SSL/TLS mode for {$zone->name} is {$mode->label()}, so visitors would go round in circles and the server can’t get a certificate. Change it to Full (strict) in the Cloudflare dashboard.",
+            );
         }
+    }
 
+    private function ensureSslModeReachesServerOverHttps(DnsService $dnsService, Zone $zone): bool
+    {
+        $mode = spin(fn () => $dnsService->sslMode($zone), 'Checking Cloudflare’s SSL/TLS mode…');
+
+        return $mode->usesHttpsToTheServer() || $this->offerStrictSslMode($dnsService, $zone, $mode);
+    }
+
+    private function offerStrictSslMode(DnsService $dnsService, Zone $zone, SslMode $mode): bool
+    {
         $changes = confirm(
             "Cloudflare’s SSL/TLS mode for {$zone->name} is {$mode->label()}, which would send visitors round in circles. Change it to Full (strict)?",
             default: false,
@@ -522,7 +659,7 @@ class DomainAddCommand extends EnvironmentCommand
         );
 
         if ($changes) {
-            spin(fn () => $dns->changeSslMode($zone, SslMode::Strict), 'Changing the SSL/TLS mode…');
+            spin(fn () => $dnsService->changeSslMode($zone, SslMode::Strict), 'Changing the SSL/TLS mode…');
         }
 
         return $changes;

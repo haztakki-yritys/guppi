@@ -108,8 +108,6 @@ class SshAliasCommand extends EnvironmentCommand
     {
         $name = Str::slug($this->project()->name());
 
-        $isDefault = $this->project()->defaultEnvironment()?->name === $this->environment()->name;
-
-        return $isDefault ? $name : $name . '-' . Str::slug($this->environment()->name);
+        return $this->isDefaultEnvironment() ? $name : $name . '-' . Str::slug($this->environment()->name);
     }
 }

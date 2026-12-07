@@ -53,6 +53,16 @@ readonly class BackupDestination
         return $settings;
     }
 
+    public function withBucket(string $bucket): self
+    {
+        return new self($this->name, $this->endpoint, $this->region, $bucket, $this->pathStyle, $this->hetznerProjectId);
+    }
+
+    public function withHetznerProjectId(?string $hetznerProjectId): self
+    {
+        return new self($this->name, $this->endpoint, $this->region, $this->bucket, $this->pathStyle, $hetznerProjectId);
+    }
+
     public function isHetzner(): bool
     {
         return str_ends_with((string) parse_url($this->endpoint, PHP_URL_HOST), '.your-objectstorage.com');

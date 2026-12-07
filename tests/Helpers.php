@@ -97,6 +97,7 @@ function fakeServer(array $fakes = []): void
         '*git*rev-parse*' => '',
         '*git*check-ignore*' => '',
         '*docker*ps*--all*' => dockerContainers([dockerContainerLine()]),
+        "'docker' 'info'*" => '28.0.1',
     ]);
 }
 

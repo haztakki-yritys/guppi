@@ -19,7 +19,7 @@ use Illuminate\Support\Sleep;
 readonly class HetznerService
 {
     public function __construct(
-        private SecretService $secrets,
+        private SecretService $secretService,
     ) {}
 
     public function findServer(string $name): ?HetznerServer
@@ -27,6 +27,14 @@ readonly class HetznerService
         $server = $this->successful($this->request()->get('servers', ['name' => $name]))->json('servers.0');
 
         return $server === null ? null : HetznerServer::fromApi($server);
+    }
+
+    public function findServerByAddress(string $address): ?HetznerServer
+    {
+        return $this
+            ->listAll('servers', 'servers')
+            ->map(HetznerServer::fromApi(...))
+            ->first(fn (HetznerServer $server) => in_array($address, [$server->ipv4, $server->ipv6Address()], true));
     }
 
     /**
@@ -72,8 +80,12 @@ readonly class HetznerService
         ]));
     }
 
-    public function orderServer(ServerOrder $order, int $firewallId, CloudConfig $cloudConfig): HetznerServer
-    {
+    public function orderServer(
+        ServerOrder $order,
+        int $firewallId,
+        CloudConfig $cloudConfig,
+        string $project,
+    ): HetznerServer {
         $response = $this->successful($this->request()->post('servers', [
             'name' => $order->name,
             'server_type' => $order->type,
@@ -82,11 +94,18 @@ readonly class HetznerService
             'ssh_keys' => $order->sshKeyNames,
             'firewalls' => [['firewall' => $firewallId]],
             'user_data' => $cloudConfig->toUserData(),
-            'labels' => ['managed-by' => 'guppi'],
+            'labels' => ['managed-by' => 'guppi', HetznerServer::projectLabel($project) => ''],
             'public_net' => ['enable_ipv4' => true, 'enable_ipv6' => true],
         ]));
 
         return HetznerServer::fromApi($response->json('server'));
+    }
+
+    public function labelForProject(HetznerServer $server, string $project): void
+    {
+        $this->successful($this->request()->put("servers/{$server->id}", [
+            'labels' => [...$server->labels, HetznerServer::projectLabel($project) => ''],
+        ]));
     }
 
     public function deleteServer(HetznerServer $server): void
@@ -132,10 +151,14 @@ readonly class HetznerService
         return (int) $firewall['id'];
     }
 
+    /**
+     * Gives up when the server is off, which it stays until someone
+     * powers it on, or after a while, so check whether it is running.
+     */
     public function waitUntilRunning(HetznerServer $server): HetznerServer
     {
         foreach (range(1, $this->startChecks()) as $_) {
-            if ($server->isRunning()) {
+            if ($server->isRunning() || $server->isOff()) {
                 return $server;
             }
 
@@ -146,7 +169,7 @@ readonly class HetznerService
             ));
         }
 
-        throw HetznerRequestException::serverDidNotStart($server->name);
+        return $server;
     }
 
     /**
@@ -231,7 +254,7 @@ readonly class HetznerService
     private function successful(Response $response): Response
     {
         if ($response->status() === 401) {
-            throw HetznerRequestException::tokenRefused($this->secrets->locationOf(AccountToken::Hetzner));
+            throw HetznerRequestException::tokenRefused($this->secretService->locationOf(AccountToken::Hetzner));
         }
 
         if ($response->failed()) {
@@ -244,7 +267,7 @@ readonly class HetznerService
     private function request(): PendingRequest
     {
         return Http::baseUrl('https://api.hetzner.cloud/v1')
-            ->withToken($this->secrets->get('HCLOUD_TOKEN'))
+            ->withToken($this->secretService->get('HCLOUD_TOKEN'))
             ->acceptJson()
             ->asJson();
     }

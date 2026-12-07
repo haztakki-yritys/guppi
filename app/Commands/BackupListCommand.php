@@ -23,18 +23,18 @@ class BackupListCommand extends GuppiCommand
 {
     use ChoosesBackupDestination;
 
-    public function handle(DateFormatService $dates): int
+    public function handle(DateFormatService $dateFormatService): int
     {
-        $storage = $this->chooseStorage();
+        $bucketService = $this->chooseStorage();
 
-        $backups = spin(fn () => $storage->backups(), "Listing “{$storage->destination->name}”…")
+        $backups = spin(fn () => $bucketService->backups(), "Listing “{$bucketService->destination->name}”…")
             ->when($this->onlyOne(), fn ($backups, BackupContent $content) => $backups->filter(
                 fn (StoredBackup $backup) => $backup->holds($content),
             ))
             ->take((int) $this->option('limit'));
 
         if ($backups->isEmpty()) {
-            info("“{$storage->destination->name}” has no backups yet.");
+            info("“{$bucketService->destination->name}” has no backups yet.");
 
             return self::SUCCESS;
         }
@@ -46,7 +46,7 @@ class BackupListCommand extends GuppiCommand
                     $backup->fileName(),
                     $backup->keptAs(),
                     $backup->sizeForHumans(),
-                    $dates->relativeWithExact($backup->storedAt),
+                    $dateFormatService->relativeWithExact($backup->storedAt),
                 ])
                 ->values()
                 ->all(),

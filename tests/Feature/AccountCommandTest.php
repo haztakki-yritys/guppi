@@ -71,7 +71,7 @@ it('refuses an account that is not saved', function () {
 it('refuses a provider it does not know', function () {
     $this
         ->artisan('account:forget', ['provider' => 'aws', 'name' => 'acme'])
-        ->expectsOutputToContain('“aws” is not a provider Guppi knows.')
+        ->expectsOutputToContain('“aws” is not a provider Guppi knows or a saved account.')
         ->assertFailed();
 });
 
@@ -206,4 +206,147 @@ it('needs --force to forget an account without a terminal', function () {
         ->assertSuccessful();
 
     expect(file_exists($path))->toBeFalse();
+});
+
+it('finds the provider from the account’s name', function () {
+    saveAccount('cloudflare', 'other', ['CLOUDFLARE_API_TOKEN' => 'old']);
+    $path = saveAccount('hetzner', 'acme', ['HCLOUD_TOKEN' => 'old']);
+
+    $this
+        ->artisan('account:token', ['provider' => 'acme'])
+        ->expectsQuestion('Hetzner Cloud API token', 'new')
+        ->expectsOutputToContain('Saved the new tokens in the “acme” Hetzner account.')
+        ->assertSuccessful();
+
+    expect(file_get_contents($path))->toContain('HCLOUD_TOKEN="new"');
+});
+
+it('renames an account named without its provider', function () {
+    saveAccount('cloudflare', 'acme', ['CLOUDFLARE_API_TOKEN' => 'one']);
+
+    $this
+        ->artisan('account:rename', ['provider' => 'acme', 'from' => 'acme-oy'])
+        ->expectsOutputToContain('Renamed the “acme” Cloudflare account to “acme-oy”.')
+        ->assertSuccessful();
+
+    expect(file_exists(UserSettings::accountsFolder() . '/cloudflare/acme-oy.env'))->toBeTrue();
+});
+
+it('uses and forgets accounts named without their provider', function () {
+    $project = useProjectOnDisk(exampleSettings());
+
+    $path = saveAccount('hetzner', 'acme', ['HCLOUD_TOKEN' => 'one']);
+
+    $this->artisan('account:use', ['provider' => 'acme'])->assertSuccessful();
+
+    expect(Project::fromFile($project->settingsPath())->settings()['accounts'])->toBe(['hetzner' => 'acme']);
+
+    $this->artisan('account:forget', ['provider' => 'acme', '--force' => true])->assertSuccessful();
+
+    expect(file_exists($path))->toBeFalse();
+});
+
+it('asks which provider when both have an account of that name', function () {
+    saveAccount('hetzner', 'acme', ['HCLOUD_TOKEN' => 'one']);
+    $path = saveAccount('cloudflare', 'acme', ['CLOUDFLARE_API_TOKEN' => 'one']);
+
+    $this
+        ->artisan('account:forget', ['provider' => 'acme', '--force' => true])
+        ->expectsChoice('Which “acme” account?', 'cloudflare', ['hetzner' => 'Hetzner', 'cloudflare' => 'Cloudflare'])
+        ->expectsOutputToContain('Forgot the “acme” Cloudflare account on this machine.')
+        ->assertSuccessful();
+
+    expect(file_exists($path))->toBeFalse();
+    expect(file_exists(UserSettings::accountsFolder() . '/hetzner/acme.env'))->toBeTrue();
+});
+
+it('needs the provider without a terminal when both have an account of that name', function () {
+    saveAccount('hetzner', 'acme', ['HCLOUD_TOKEN' => 'one']);
+    saveAccount('cloudflare', 'acme', ['CLOUDFLARE_API_TOKEN' => 'one']);
+
+    $this
+        ->artisan('account:forget', ['provider' => 'acme', '--force' => true, '--no-interaction' => true])
+        ->expectsOutputToContain(
+            'Hetzner and Cloudflare both have an account called “acme”. Name the provider too, such as guppi account:forget hetzner acme.',
+        )
+        ->assertFailed();
+
+    expect(file_exists(UserSettings::accountsFolder() . '/cloudflare/acme.env'))->toBeTrue();
+});
+
+it('refuses a name that is neither a provider nor a saved account', function () {
+    saveAccount('hetzner', 'acme', ['HCLOUD_TOKEN' => 'one']);
+
+    $this
+        ->artisan('account:token', ['provider' => 'missing'])
+        ->expectsOutputToContain('“missing” is not a provider Guppi knows or a saved account.')
+        ->assertFailed();
+});
+
+it('refuses more arguments than an account named without its provider leaves room for', function () {
+    saveAccount('hetzner', 'acme', ['HCLOUD_TOKEN' => 'one']);
+
+    $this
+        ->artisan('account:token', ['provider' => 'acme', 'name' => 'extra'])
+        ->expectsOutputToContain('guppi account:token was given more arguments than it takes.')
+        ->assertFailed();
+});
+
+it('finds an account named like a provider', function () {
+    saveAccount('cloudflare', 'acme', ['CLOUDFLARE_API_TOKEN' => 'one']);
+    $path = saveAccount('hetzner', 'cloudflare', ['HCLOUD_TOKEN' => 'old']);
+
+    $this
+        ->artisan('account:token', ['provider' => 'cloudflare'])
+        ->expectsQuestion('Hetzner Cloud API token', 'new')
+        ->expectsOutputToContain('Saved the new tokens in the “cloudflare” Hetzner account.')
+        ->assertSuccessful();
+
+    expect(file_get_contents($path))->toContain('HCLOUD_TOKEN="new"');
+});
+
+it('reads a provider’s name as the provider when an account name follows it', function () {
+    saveAccount('hetzner', 'cloudflare', ['HCLOUD_TOKEN' => 'one']);
+    $path = saveAccount('cloudflare', 'acme', ['CLOUDFLARE_API_TOKEN' => 'old', 'CLOUDFLARE_ACCOUNT_ID' => 'account-1']);
+
+    $this
+        ->artisan('account:forget', ['provider' => 'cloudflare', 'name' => 'acme', '--force' => true])
+        ->expectsOutputToContain('Forgot the “acme” Cloudflare account on this machine.')
+        ->assertSuccessful();
+
+    expect(file_exists($path))->toBeFalse();
+    expect(file_exists(UserSettings::accountsFolder() . '/hetzner/cloudflare.env'))->toBeTrue();
+});
+
+it('renames a provider’s account when its name follows the provider, even with an account named like the provider', function () {
+    saveAccount('hetzner', 'cloudflare', ['HCLOUD_TOKEN' => 'one']);
+    saveAccount('cloudflare', 'acme', ['CLOUDFLARE_API_TOKEN' => 'two']);
+
+    $this
+        ->artisan('account:rename', ['provider' => 'cloudflare', 'from' => 'acme'])
+        ->expectsQuestion('New name', 'acme-oy')
+        ->expectsOutputToContain('Renamed the “acme” Cloudflare account to “acme-oy”.')
+        ->assertSuccessful();
+
+    expect(file_exists(UserSettings::accountsFolder() . '/hetzner/cloudflare.env'))->toBeTrue();
+});
+
+it('reads a provider’s name as the provider when no account has that name', function () {
+    saveAccount('cloudflare', 'acme', ['CLOUDFLARE_API_TOKEN' => 'one']);
+
+    $this
+        ->artisan('account:forget', ['provider' => 'cloudflare', '--force' => true])
+        ->expectsChoice('Which Cloudflare account should be forgotten?', 'acme', ['acme' => 'acme'])
+        ->expectsOutputToContain('Forgot the “acme” Cloudflare account on this machine.')
+        ->assertSuccessful();
+});
+
+it('needs the provider without a terminal when both have an account named like a provider', function () {
+    saveAccount('hetzner', 'cloudflare', ['HCLOUD_TOKEN' => 'one']);
+    saveAccount('cloudflare', 'cloudflare', ['CLOUDFLARE_API_TOKEN' => 'one']);
+
+    $this
+        ->artisan('account:forget', ['provider' => 'cloudflare', '--force' => true, '--no-interaction' => true])
+        ->expectsOutputToContain('Hetzner and Cloudflare both have an account called “cloudflare”.')
+        ->assertFailed();
 });

@@ -29,8 +29,13 @@ function hetznerServer(string $status = 'running'): array
         'name' => 'app',
         'status' => $status,
         'public_net' => ['ipv4' => ['ip' => '203.0.113.10'], 'ipv6' => ['ip' => '2001:db8::/64']],
-        'labels' => ['managed-by' => 'guppi'],
+        'labels' => ['managed-by' => 'guppi', 'guppi-project.example' => ''],
     ];
+}
+
+function fakeHostKeyScan(string $output = "203.0.113.10 ssh-ed25519 AAAAscanned\n"): void
+{
+    Process::fake(['*ssh-keyscan*' => $output]);
 }
 
 function fakeHetznerCatalogue(): array
@@ -130,6 +135,7 @@ it('asks where, which type and which keys, then creates the server and remembers
             && $request['location'] === 'fsn1'
             && $request['ssh_keys'] === ['laptop']
             && $request['firewalls'] === [['firewall' => 7]]
+            && $request['labels'] === ['managed-by' => 'guppi', 'guppi-project.example' => '']
             && str_contains($request['user_data'], 'ed25519_private: |')
             && $request->hasHeader('Authorization', 'Bearer hetzner-token')
         ),
@@ -243,11 +249,15 @@ it('moves Kamal from the server this one replaces', function () {
 
     Http::fake([
         'api.hetzner.cloud/v1/servers?name=app' => Http::response(['servers' => []]),
+        'api.hetzner.cloud/v1/servers?per_page=50&page=1' => Http::response(['servers' => []]),
         ...fakeHetznerCatalogue(),
         'api.hetzner.cloud/v1/servers' => Http::response(['server' => hetznerServer()], 201),
     ]);
 
-    $this->artisan('server:create', ['--no-interaction' => true])->assertSuccessful();
+    $this
+        ->artisan('server:create', ['--no-interaction' => true])
+        ->expectsOutputToContain('Hetzner has no server at 198.51.100.7 any more, so Guppi creates “app” to replace it.')
+        ->assertSuccessful();
 
     expect(file_get_contents("{$project->root}/config/deploy.qa.yml"))
         ->toBe("servers:\n  web:\n    hosts:\n      - 203.0.113.10 # old\nbuilder:\n  arch: amd64\n");
@@ -262,15 +272,239 @@ it('says which setting is missing when it cannot ask', function () {
         ->assertFailed();
 });
 
-it('leaves an existing server alone', function () {
-    Http::fake(['api.hetzner.cloud/v1/servers?name=app' => Http::response(['servers' => [hetznerServer()]])]);
+it('uses an existing server, labels it for this project and pins its host key', function () {
+    fakeHostKeyScan();
+
+    Http::fake([
+        'api.hetzner.cloud/v1/servers?name=app' => Http::response([
+            'servers' => [[...hetznerServer(), 'labels' => ['managed-by' => 'guppi', 'guppi-project.shop' => '']]],
+        ]),
+        'api.hetzner.cloud/v1/servers/42' => Http::response(['server' => hetznerServer()]),
+    ]);
 
     $this
         ->artisan('server:create')
         ->expectsOutputToContain('“app” already exists at 203.0.113.10.')
+        ->expectsOutputToContain('Pinned the host key of “app” in .guppi/known_hosts, with the fingerprint SHA256:'
+            . rtrim(base64_encode(hash('sha256', base64_decode('AAAAscanned'), true)), '=') . '.')
+        ->expectsOutputToContain('check it matches what ssh-keygen -lf .guppi/known_hosts prints in that project')
         ->assertSuccessful();
 
+    Http::assertSent(fn (Request $request) => (
+        $request->method() === 'PUT'
+        && str_ends_with($request->url(), '/servers/42')
+        && $request['labels'] === ['managed-by' => 'guppi', 'guppi-project.shop' => '', 'guppi-project.example' => '']
+    ));
+    Http::assertNotSent(fn (Request $request) => $request->method() === 'POST');
+
+    Process::assertRan(fn ($process) => $process->command === [
+        'ssh-keyscan', '-T', '10', '-t', 'ed25519', '-p', '22', '203.0.113.10',
+    ]);
+
+    expect(file_get_contents(App::make(Project::class)->knownHostsPath()))
+        ->toBe("203.0.113.10 ssh-ed25519 AAAAscanned\n");
+});
+
+it('says how to pin the host key of an existing server when it cannot learn it', function () {
+    fakeHostKeyScan('');
+
+    Http::fake(['api.hetzner.cloud/v1/servers?name=app' => Http::response(['servers' => [hetznerServer()]])]);
+
+    $this
+        ->artisan('server:create')
+        ->expectsOutputToContain('copy the server’s line from another project’s .guppi/known_hosts into this one.')
+        ->assertSuccessful();
+
+    expect(App::make(Project::class)->knownHostsPath())->not->toBeFile();
+});
+
+it('tells you to power on an existing server that is off', function () {
+    Process::fake();
+
+    Http::fake(['api.hetzner.cloud/v1/servers?name=app' => Http::response(['servers' => [hetznerServer('off')]])]);
+
+    $this
+        ->artisan('server:create', ['--no-interaction' => true])
+        ->expectsOutputToContain('“app” is off. Power it on in the Hetzner Console, then run guppi server:create again.')
+        ->assertFailed();
+
     Http::assertSentCount(1);
+});
+
+it('tells you to power on a server that turns off while Guppi waits for it', function () {
+    Process::fake();
+
+    Http::fake([
+        'api.hetzner.cloud/v1/servers?name=app' => Http::response(['servers' => [hetznerServer('stopping')]]),
+        'api.hetzner.cloud/v1/servers/42' => Http::response(['server' => hetznerServer('off')]),
+    ]);
+
+    $this
+        ->artisan('server:create', ['--no-interaction' => true])
+        ->expectsOutputToContain('“app” is off. Power it on in the Hetzner Console')
+        ->assertFailed();
+});
+
+it('says Hetzner refused the token while waiting for the server to start', function () {
+    Process::fake();
+
+    Http::fake([
+        'api.hetzner.cloud/v1/servers?name=app' => Http::response(['servers' => [hetznerServer('initializing')]]),
+        'api.hetzner.cloud/v1/servers/42' => Http::response(['error' => ['code' => 'unauthorized']], 401),
+    ]);
+
+    $this
+        ->artisan('server:create', ['--no-interaction' => true])
+        ->expectsOutputToContain('Hetzner refused the API token')
+        ->doesntExpectOutputToContain('couldn’t see it start')
+        ->assertFailed();
+});
+
+it('asks for the server’s name, offering the project’s, and names the firewall after it', function () {
+    $settings = exampleSettings();
+
+    unset($settings['server']['name'], $settings['server']['firewall']);
+
+    $settings['server'] += ['location' => 'fsn1', 'type' => 'cx23'];
+
+    $project = useProjectOnDisk($settings);
+
+    writeSecrets($project, ['HCLOUD_TOKEN' => 'hetzner-token']);
+
+    Http::fake([
+        'api.hetzner.cloud/v1/servers?name=haztakki-solutions' => Http::response(['servers' => []]),
+        ...fakeHetznerCatalogue(),
+        'api.hetzner.cloud/v1/servers' => Http::response([
+            'server' => [...hetznerServer(), 'name' => 'haztakki-solutions'],
+        ], 201),
+    ]);
+
+    $this
+        ->artisan('server:create')
+        ->expectsQuestion('Server name', 'Haztakki Solutions')
+        ->expectsOutputToContain('Created “haztakki-solutions” at 203.0.113.10')
+        ->assertSuccessful();
+
+    Http::assertSent(fn (Request $request) => (
+        $request->url() === 'https://api.hetzner.cloud/v1/servers' && $request['name'] === 'haztakki-solutions'
+    ));
+
+    Http::assertSent(fn (Request $request) => (
+        $request->url() === 'https://api.hetzner.cloud/v1/firewalls' && $request['name'] === 'haztakki-solutions'
+    ));
+
+    $saved = Project::fromFile($project->settingsPath());
+
+    expect($saved->name())->toBe('example');
+    expect($saved->server())
+        ->name->toBe('haztakki-solutions')
+        ->firewallName->toBe('haztakki-solutions');
+});
+
+it('needs the server’s name in guppi.yml when it cannot ask, rather than using the project’s', function () {
+    $settings = exampleSettings();
+
+    unset($settings['server']['name']);
+
+    writeSecrets(useProjectOnDisk($settings), ['HCLOUD_TOKEN' => 'hetzner-token']);
+
+    Http::fake();
+
+    $this
+        ->artisan('server:create', ['--no-interaction' => true])
+        ->expectsOutputToContain('needs “server.name” for this command.')
+        ->assertFailed();
+
+    Http::assertNothingSent();
+});
+
+it('says the server in guppi.yml already exists rather than creating another', function () {
+    $settings = exampleSettings();
+
+    $settings['server'] += ['address' => '203.0.113.10'];
+
+    writeSecrets(useProjectOnDisk($settings), ['HCLOUD_TOKEN' => 'hetzner-token']);
+
+    fakeHostKeyScan();
+
+    Http::fake(['api.hetzner.cloud/v1/servers?name=app' => Http::response(['servers' => [hetznerServer()]])]);
+
+    $this
+        ->artisan('server:create', ['--no-interaction' => true])
+        ->expectsOutputToContain('“app” already exists at 203.0.113.10, so Guppi didn’t create another.')
+        ->expectsOutputToContain('If it isn’t provisioned yet, run guppi server:provision --host=203.0.113.10 --user=root')
+        ->assertSuccessful();
+
+    Http::assertNotSent(fn (Request $request) => $request->method() === 'POST');
+});
+
+it('waits for a server an earlier run left starting', function () {
+    $settings = exampleSettings();
+
+    $settings['server'] += ['address' => '203.0.113.10'];
+
+    writeSecrets(useProjectOnDisk($settings), ['HCLOUD_TOKEN' => 'hetzner-token']);
+
+    Http::fake([
+        'api.hetzner.cloud/v1/servers?name=app' => Http::response(['servers' => [hetznerServer('initializing')]]),
+        'api.hetzner.cloud/v1/servers/42' => Http::response(['server' => hetznerServer()]),
+    ]);
+
+    $this
+        ->artisan('server:create', ['--no-interaction' => true])
+        ->expectsOutputToContain('“app” already exists at 203.0.113.10, so Guppi didn’t create another.')
+        ->expectsOutputToContain('“app” is running at 203.0.113.10 and 2001:db8::1.')
+        ->expectsOutputToContain('Next, run guppi server:provision --host=203.0.113.10 --user=root')
+        ->assertSuccessful();
+
+    Http::assertNotSent(fn (Request $request) => $request->method() === 'POST');
+});
+
+it('refuses to create a server when another one has the address in guppi.yml', function () {
+    $settings = exampleSettings();
+
+    $settings['server'] += ['location' => 'fsn1', 'type' => 'cx23', 'address' => '203.0.113.10'];
+
+    writeSecrets(useProjectOnDisk($settings), ['HCLOUD_TOKEN' => 'hetzner-token']);
+
+    Http::fake([
+        'api.hetzner.cloud/v1/servers?name=app' => Http::response(['servers' => []]),
+        'api.hetzner.cloud/v1/servers?per_page=50&page=1' => Http::response([
+            'servers' => [[...hetznerServer(), 'name' => 'renamed']],
+        ]),
+    ]);
+
+    $this
+        ->artisan('server:create', ['--no-interaction' => true])
+        ->expectsOutputToContain('Hetzner has no server called “app”, but “renamed” has the address in guppi.yml, 203.0.113.10.')
+        ->assertFailed();
+
+    Http::assertNotSent(fn (Request $request) => $request->method() === 'POST');
+});
+
+it('says what was done and what to run next when the server does not start', function () {
+    $settings = exampleSettings();
+
+    $settings['server'] += ['location' => 'fsn1', 'type' => 'cx23'];
+
+    $project = useProjectOnDisk($settings);
+
+    writeSecrets($project, ['HCLOUD_TOKEN' => 'hetzner-token']);
+
+    Http::fake([
+        'api.hetzner.cloud/v1/servers?name=app' => Http::response(['servers' => []]),
+        ...fakeHetznerCatalogue(),
+        'api.hetzner.cloud/v1/servers' => Http::response(['server' => hetznerServer('initializing')], 201),
+        'api.hetzner.cloud/v1/servers/42' => Http::response(['server' => hetznerServer('initializing')]),
+    ]);
+
+    $this
+        ->artisan('server:create', ['--no-interaction' => true])
+        ->expectsOutputToContain('“app” is at 203.0.113.10 and saved in guppi.yml, but Guppi couldn’t see it start.')
+        ->expectsOutputToContain('run guppi server:create again to wait for it. Guppi won’t create another server.')
+        ->assertFailed();
+
+    expect(Project::fromFile($project->settingsPath())->server()->address)->toBe('203.0.113.10');
 });
 
 it('explains a missing Hetzner token', function () {
@@ -311,6 +545,25 @@ it('limits the web ports to Cloudflare in a new firewall', function () {
     );
 });
 
+it('names the other projects whose firewall rules it replaces', function () {
+    Http::fake([
+        'api.cloudflare.com/client/v4/ips' => Http::response([
+            'result' => ['ipv4_cidrs' => ['173.245.48.0/20'], 'ipv6_cidrs' => ['2400:cb00::/32']],
+        ]),
+        'api.hetzner.cloud/v1/servers?name=app' => Http::response(['servers' => [[
+            ...hetznerServer(),
+            'labels' => ['managed-by' => 'guppi', 'guppi-project.example' => '', 'guppi-project.shop' => ''],
+        ]]]),
+        'api.hetzner.cloud/v1/firewalls?name=app-firewall' => Http::response(['firewalls' => []]),
+        'api.hetzner.cloud/v1/firewalls' => Http::response(['firewall' => ['id' => 7]], 201),
+    ]);
+
+    $this
+        ->artisan('server:firewall', ['--force' => true])
+        ->expectsOutputToContain('“app” also hosts shop. These rules replace theirs in “app-firewall”')
+        ->assertSuccessful();
+});
+
 it('asks before closing SSH to everything but the tunnel', function () {
     Http::fake();
 
@@ -344,8 +597,15 @@ it('provisions a new server as root and then turns root sign-in off', function (
     Process::assertRan(
         fn ($process) => (
             in_array('root@203.0.113.10', $process->command, true)
-            && str_contains($process->input, "GUPPI_USER='guppi'")
-            && str_contains($process->input, "CLOUDFLARED_TOKEN='tunnel-token'")
+            && str_contains((string) $process->input, "GUPPI_USER='guppi'")
+        ),
+    );
+
+    Process::assertRan(
+        fn ($process) => (
+            in_array('root@203.0.113.10', $process->command, true)
+            && str_contains((string) $process->input, "CLOUDFLARED_TOKEN='tunnel-token'")
+            && str_contains((string) $process->input, 'systemctl restart cloudflared')
         ),
     );
 
@@ -440,6 +700,8 @@ it('asks for a missing Hetzner token once and keeps it in a named account', func
         [],
     );
 
+    fakeHostKeyScan();
+
     Http::fake(['api.hetzner.cloud/v1/servers?name=app' => Http::response(['servers' => [hetznerServer()]])]);
 
     $this
@@ -470,7 +732,8 @@ it('deletes the server once its name is typed and forgets its host key', functio
 
     $this
         ->artisan('server:destroy')
-        ->expectsQuestion('Type “app” to delete it forever', 'app')
+        ->doesntExpectOutputToContain('they go with it')
+        ->expectsQuestion('Type “app” to delete it and every project on it forever', 'app')
         ->expectsOutputToContain('Deleted “app”.')
         ->assertSuccessful();
 
@@ -481,6 +744,56 @@ it('deletes the server once its name is typed and forgets its host key', functio
     Process::assertRan(
         fn ($process) => $process->command === ['ssh-keygen', '-R', '203.0.113.10', '-f', $project->knownHostsPath()],
     );
+});
+
+it('names the other projects on a server before deleting it', function () {
+    Process::fake();
+
+    Http::fake([
+        'api.hetzner.cloud/v1/servers?name=app' => Http::response(['servers' => [[
+            ...hetznerServer(),
+            'labels' => ['guppi-project.example' => '', 'guppi-project.blog' => '', 'guppi-project.shop' => ''],
+        ]]]),
+        'api.hetzner.cloud/v1/servers/42' => Http::response(['action' => ['id' => 1]]),
+    ]);
+
+    $this
+        ->artisan('server:destroy')
+        ->expectsOutputToContain('“app” also hosts blog and shop, and they go with it.')
+        ->expectsQuestion('Type “app” to delete it and every project on it forever', 'app')
+        ->assertSuccessful();
+});
+
+it('says other projects may use a server made before Guppi labelled them', function () {
+    Process::fake();
+
+    Http::fake([
+        'api.hetzner.cloud/v1/servers?name=app' => Http::response(['servers' => [[
+            ...hetznerServer(),
+            'labels' => ['managed-by' => 'guppi'],
+        ]]]),
+        'api.hetzner.cloud/v1/servers/42' => Http::response(['action' => ['id' => 1]]),
+    ]);
+
+    $this
+        ->artisan('server:destroy')
+        ->expectsOutputToContain('Other projects may use “app” too, and they go with it.')
+        ->expectsQuestion('Type “app” to delete it and every project on it forever', 'app')
+        ->assertSuccessful();
+});
+
+it('names the other projects when it refuses to delete without a terminal', function () {
+    Http::fake(['api.hetzner.cloud/v1/servers?name=app' => Http::response(['servers' => [[
+        ...hetznerServer(),
+        'labels' => ['guppi-project.example' => '', 'guppi-project.shop' => ''],
+    ]]])]);
+
+    $this
+        ->artisan('server:destroy', ['--no-interaction' => true])
+        ->expectsOutputToContain('“app” also hosts shop, and they go with it.')
+        ->assertFailed();
+
+    Http::assertNotSent(fn (Request $request) => $request->method() === 'DELETE');
 });
 
 it('never deletes a server without confirmation when it cannot ask', function () {

@@ -17,9 +17,11 @@ use App\Services\IpRangeService;
 use App\Services\PublicAddressService;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
+use Illuminate\Support\Arr;
 
 use function Laravel\Prompts\confirm;
 use function Laravel\Prompts\info;
+use function Laravel\Prompts\note;
 use function Laravel\Prompts\spin;
 use function Laravel\Prompts\warning;
 
@@ -28,14 +30,14 @@ use function Laravel\Prompts\warning;
 class ServerFirewallCommand extends GuppiCommand
 {
     public function handle(
-        HetznerService $hetzner,
-        IpRangeService $cloudflare,
-        PublicAddressService $publicAddress,
+        HetznerService $hetznerService,
+        IpRangeService $ipRangeService,
+        PublicAddressService $publicAddressService,
     ): int {
         $this->askForMissingTokens(AccountToken::Hetzner);
 
         if ($this->option('allow-this-machine')) {
-            $this->allowThisMachine($publicAddress);
+            $this->allowThisMachine($publicAddressService);
         }
 
         $settings = $this->project()->server();
@@ -50,20 +52,22 @@ class ServerFirewallCommand extends GuppiCommand
             return self::FAILURE;
         }
 
-        $server = spin(fn () => $hetzner->findServer(
+        $server = spin(fn () => $hetznerService->findServer(
             $serverName,
         ), 'Looking for the server…') ?? throw HetznerRequestException::serverNotFound($serverName);
 
         $this->ensureServerIsGuppis($server);
 
+        $this->warnAboutSharing($server, $firewallName);
+
         $rules = $this->option('keep-web-open')
             ? FirewallRuleSet::forNewServer($settings->sshAllowedFrom)
             : new FirewallRuleSet(spin(
-                fn () => $cloudflare->all(),
+                fn () => $ipRangeService->all(),
                 'Loading Cloudflare’s addresses…',
             ), $settings->sshAllowedFrom);
 
-        spin(fn () => $hetzner->applyFirewall($firewallName, $rules->toApi(), $server), 'Updating the firewall…');
+        spin(fn () => $hetznerService->applyFirewall($firewallName, $rules->toApi(), $server), 'Updating the firewall…');
 
         info(
             $this->option('keep-web-open')
@@ -74,9 +78,9 @@ class ServerFirewallCommand extends GuppiCommand
         return self::SUCCESS;
     }
 
-    private function allowThisMachine(PublicAddressService $publicAddress): void
+    private function allowThisMachine(PublicAddressService $publicAddressService): void
     {
-        $ranges = spin(fn () => $publicAddress->ranges(), 'Finding this machine’s address…');
+        $ranges = spin(fn () => $publicAddressService->ranges(), 'Finding this machine’s address…');
 
         if ($ranges === []) {
             throw InvalidProjectSettingsException::invalid(
@@ -110,6 +114,25 @@ class ServerFirewallCommand extends GuppiCommand
         }
 
         return confirm('Have you checked that SSH through the tunnel works?', default: false);
+    }
+
+    /**
+     * Projects sharing a server share its firewall, so
+     * these rules replace the ones the others set.
+     */
+    private function warnAboutSharing(HetznerServer $server, string $firewallName): void
+    {
+        $others = $server->projectsOtherThan($this->project()->name());
+
+        if ($others === []) {
+            note("If other projects use “{$server->name}”, these rules replace theirs in “{$firewallName}”, so keep server.ssh_from the same in each.");
+
+            return;
+        }
+
+        warning(
+            "“{$server->name}” also hosts " . Arr::join($others, ', ', ' and ') . ". These rules replace theirs in “{$firewallName}”, so keep server.ssh_from the same in each.",
+        );
     }
 
     private function ensureServerIsGuppis(HetznerServer $server): void

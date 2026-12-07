@@ -27,7 +27,7 @@ use function Laravel\Prompts\warning;
 #[Description('Change how long backups are kept, and apply it to every bucket.')]
 class BackupRetentionCommand extends GuppiCommand
 {
-    public function handle(BucketConnectionService $storages, ServerBackupService $backups): int
+    public function handle(BucketConnectionService $bucketConnectionService, ServerBackupService $serverBackupService): int
     {
         $current = $this->project()->backups()->retention;
 
@@ -37,12 +37,12 @@ class BackupRetentionCommand extends GuppiCommand
             monthlyDays: $this->days('monthly', 'Days to keep monthly backups', $current->monthlyDays),
         );
 
-        $installed = spin(fn () => $backups->retentionOnServer(), 'Reading the server’s retention…');
+        $installed = spin(fn () => $serverBackupService->retentionOnServer(), 'Reading the server’s retention…');
 
         $lockLimit = $current->orLonger($retention);
 
         $refused = $this->applyEverywhere(
-            $storages,
+            $bucketConnectionService,
             $retention,
             $installed === null ? $lockLimit : $lockLimit->orLonger($installed),
         );
@@ -74,7 +74,7 @@ class BackupRetentionCommand extends GuppiCommand
      * @return list<string>
      */
     private function applyEverywhere(
-        BucketConnectionService $storages,
+        BucketConnectionService $bucketConnectionService,
         BackupRetention $retention,
         BackupRetention $lockLimit,
     ): array {
@@ -82,7 +82,7 @@ class BackupRetentionCommand extends GuppiCommand
 
         foreach ($this->project()->backups()->configuredDestinations() as $destination) {
             try {
-                $this->applyTo($storages, $destination, $retention, $lockLimit);
+                $this->applyTo($bucketConnectionService, $destination, $retention, $lockLimit);
             } catch (ReportedToUser $problem) {
                 warning("“{$destination->name}” refused. {$problem->getMessage()}");
 
@@ -98,19 +98,19 @@ class BackupRetentionCommand extends GuppiCommand
      * runs, so the upload key's limit allows the longer of the two.
      */
     private function applyTo(
-        BucketConnectionService $storages,
+        BucketConnectionService $bucketConnectionService,
         BackupDestination $destination,
         BackupRetention $retention,
         BackupRetention $lockLimit,
     ): void {
-        $storage = $storages->asAdmin($destination);
+        $bucketService = $bucketConnectionService->asAdmin($destination);
 
-        $locked = spin(function () use ($storage, $retention, $lockLimit) {
-            $storage->limitLockLength($lockLimit);
+        $locked = spin(function () use ($bucketService, $retention, $lockLimit) {
+            $bucketService->limitLockLength($lockLimit);
 
-            $storage->applyLifecycle($retention);
+            $bucketService->applyLifecycle($retention);
 
-            return $storage->applyObjectLock($retention);
+            return $bucketService->applyObjectLock($retention);
         }, "Updating “{$destination->name}”…");
 
         if (! $locked) {

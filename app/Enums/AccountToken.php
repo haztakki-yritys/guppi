@@ -27,8 +27,8 @@ enum AccountToken: string
     public function hint(): string
     {
         return match ($this) {
-            self::Hetzner => 'Create one with Read & Write access in the Hetzner Console, under Security and then API tokens.',
-            self::Cloudflare => 'Create one under My Profile and then API Tokens, with Zone Read, DNS Edit, Zone Settings Edit and Access: Apps and Policies Edit.',
+            self::Hetzner => 'In the Hetzner Console, open the project for your servers, then Security and API tokens. Give it Read & Write access, and copy it, since Hetzner shows it only once.',
+            self::Cloudflare => 'Create one under My Profile and then API Tokens, with Access: Apps and Policies Edit, Cloudflare Tunnel Edit, DNS Edit, Single Redirect Edit, Zone Read and Zone Settings Edit.',
             self::CloudflareAccount => 'It is in the address of the Cloudflare dashboard, after dash.cloudflare.com/.',
         };
     }

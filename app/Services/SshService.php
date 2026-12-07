@@ -12,6 +12,8 @@ use Illuminate\Support\Facades\Process;
 
 readonly class SshService
 {
+    private const string TUNNEL_OPEN = 'guppi-tunnel-open';
+
     public function __construct(
         public string $host,
         public string $user,
@@ -79,6 +81,34 @@ readonly class SshService
         File::append($userFile, implode("\n", $entries) . "\n");
     }
 
+    /**
+     * Asks the server for its key without checking it, so only use
+     * this when there is no pinned key to check it against.
+     */
+    public function scanHostKey(): ?string
+    {
+        $result = Process::timeout($this->commandTimeoutInSeconds())->run([
+            'ssh-keyscan',
+            '-T',
+            '10',
+            '-t',
+            'ed25519',
+            '-p',
+            (string) $this->port,
+            $this->host,
+        ]);
+
+        foreach (explode("\n", $result->output()) as $line) {
+            $fields = preg_split('/\s+/', trim($line)) ?: [];
+
+            if (count($fields) >= 3 && $fields[1] === 'ssh-ed25519') {
+                return "{$fields[1]} {$fields[2]}";
+            }
+        }
+
+        return null;
+    }
+
     public function hasCheckedHostKey(): bool
     {
         return $this->knownHostsFile !== null && $this->hostKeyEntries($this->knownHostsFile) !== [];
@@ -119,10 +149,10 @@ readonly class SshService
      * @param  list<string>  $command
      * @param  Closure(string): void  $writeOutput
      */
-    public function interactive(TerminalService $terminal, array $command, Closure $writeOutput): int
+    public function interactive(TerminalService $terminalService, array $command, Closure $writeOutput): int
     {
-        return $terminal->run(
-            $this->sshCommand($command, allocateTerminal: $terminal->isInteractiveTerminal()),
+        return $terminalService->run(
+            $this->sshCommand($command, allocateTerminal: $terminalService->isInteractiveTerminal()),
             $writeOutput,
         );
     }
@@ -200,6 +230,93 @@ readonly class SshService
         return [
             'ssh',
             ...$this->connectionOptions($allocateTerminal),
+            '-p',
+            (string) $this->port,
+            "{$this->user}@{$this->host}",
+            '--',
+            implode(' ', array_map(escapeshellarg(...), $command)),
+        ];
+    }
+
+    /**
+     * SSH runs the local command only once the forward is listening,
+     * so its line on standard output says the tunnel is open.
+     *
+     * @param  Closure(): void  $whenOpen
+     */
+    public function tunnel(int $localPort, string $remoteHost, int $remotePort, Closure $whenOpen): ProcessResult
+    {
+        $isOpen = false;
+
+        return Process::forever()
+            ->start(
+                $this->tunnelCommand($localPort, $remoteHost, $remotePort),
+                function (string $type, string $output) use (&$isOpen, $whenOpen) {
+                    if (! $isOpen && $type === 'out' && str_contains($output, self::TUNNEL_OPEN)) {
+                        $isOpen = true;
+
+                        $whenOpen();
+                    }
+                },
+            )
+            ->wait();
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function tunnelCommand(int $localPort, string $remoteHost, int $remotePort): array
+    {
+        return [
+            'ssh',
+            '-N',
+            '-T',
+            '-o',
+            'BatchMode=yes',
+            '-o',
+            'ConnectTimeout=10',
+            '-o',
+            'ServerAliveInterval=15',
+            '-o',
+            'ServerAliveCountMax=4',
+            ...$this->hostKeyOptions(),
+            '-o',
+            'ControlPath=none',
+            '-o',
+            'ExitOnForwardFailure=yes',
+            '-o',
+            'PermitLocalCommand=yes',
+            '-o',
+            'LocalCommand=echo ' . self::TUNNEL_OPEN,
+            '-L',
+            "127.0.0.1:{$localPort}:{$remoteHost}:{$remotePort}",
+            '-p',
+            (string) $this->port,
+            "{$this->user}@{$this->host}",
+        ];
+    }
+
+    /**
+     * A connection shared with one made straight to the server would let
+     * this pass without going through the proxy, so it never shares.
+     *
+     * @param  list<string>  $command
+     * @return list<string>
+     */
+    public function commandThroughProxy(string $proxyCommand, array $command): array
+    {
+        return [
+            'ssh',
+            '-T',
+            '-o',
+            'ConnectTimeout=30',
+            ...$this->hostKeyOptions(),
+            '-o',
+            'ControlMaster=no',
+            '-o',
+            'ControlPath=none',
+            '-o',
+            "ProxyCommand={$proxyCommand}",
             '-p',
             (string) $this->port,
             "{$this->user}@{$this->host}",

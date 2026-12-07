@@ -32,6 +32,11 @@ abstract class EnvironmentCommand extends GuppiCommand
         return $this->chosenEnvironment ??= $this->chooseEnvironment();
     }
 
+    protected function isDefaultEnvironment(): bool
+    {
+        return $this->project()->defaultEnvironment()?->name === $this->environment()->name;
+    }
+
     protected function ensureEnvironmentChangeIsConfirmed(string $action): void
     {
         $environment = $this->environment();

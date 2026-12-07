@@ -24,7 +24,7 @@ use function Laravel\Prompts\warning;
 #[Description('Create the key that encrypts backups.')]
 class BackupKeyCommand extends GuppiCommand
 {
-    public function handle(SecretService $secrets): int
+    public function handle(SecretService $secretService): int
     {
         if ($this->project()->backups()->hasPublicKey() && ! $this->replacingIsConfirmed()) {
             return self::FAILURE;
@@ -46,9 +46,9 @@ class BackupKeyCommand extends GuppiCommand
             return $settings;
         });
 
-        $this->keepOldKeyForRestores($secrets);
+        $this->keepOldKeyForRestores($secretService);
 
-        $secrets->put('BACKUP_PRIVATE_KEY_FILE', $path);
+        $secretService->put('BACKUP_PRIVATE_KEY_FILE', $path);
 
         info("Saved the private key to {$path} and the public key to guppi.yml.");
 
@@ -65,17 +65,17 @@ class BackupKeyCommand extends GuppiCommand
         return self::SUCCESS;
     }
 
-    private function keepOldKeyForRestores(SecretService $secrets): void
+    private function keepOldKeyForRestores(SecretService $secretService): void
     {
-        $previous = $secrets->find('BACKUP_PRIVATE_KEY_FILE');
+        $previous = $secretService->find('BACKUP_PRIVATE_KEY_FILE');
 
         if ($previous === null) {
             return;
         }
 
-        $older = array_filter(explode(',', $secrets->find('BACKUP_OLD_PRIVATE_KEY_FILES') ?? ''));
+        $older = array_filter(explode(',', $secretService->find('BACKUP_OLD_PRIVATE_KEY_FILES') ?? ''));
 
-        $secrets->put('BACKUP_OLD_PRIVATE_KEY_FILES', implode(',', array_unique([$previous, ...$older])));
+        $secretService->put('BACKUP_OLD_PRIVATE_KEY_FILES', implode(',', array_unique([$previous, ...$older])));
     }
 
     private function replacingIsConfirmed(): bool

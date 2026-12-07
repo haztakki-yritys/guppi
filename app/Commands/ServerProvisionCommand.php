@@ -15,10 +15,8 @@ use App\Services\SshService;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 
-use function Laravel\Prompts\confirm;
 use function Laravel\Prompts\error;
 use function Laravel\Prompts\info;
-use function Laravel\Prompts\password;
 use function Laravel\Prompts\warning;
 
 #[Signature('server:provision {--host= : Connect to this address instead of the one Kamal uses} {--user= : Connect as this user, such as root for a brand new server} {--new-server : Forget the address’s old host key, for a new server that reuses an old address} {--force : Skip the confirmation for protected environments}')]
@@ -26,32 +24,41 @@ use function Laravel\Prompts\warning;
 class ServerProvisionCommand extends EnvironmentCommand
 {
     public function handle(
-        DeploymentService $deployments,
-        ScriptService $scripts,
-        SecretService $secrets,
-        KamalService $kamal,
+        DeploymentService $deploymentService,
+        KamalService $kamalService,
+        ScriptService $scriptService,
+        SecretService $secretService,
     ): int {
         $this->ensureEnvironmentChangeIsConfirmed('provision its server');
 
         $settings = $this->project()->server();
 
-        $server = $this->server($deployments);
+        $server = $this->server($deploymentService);
 
-        $this->offerCloudflareTunnel($secrets);
-
-        $exitCode = $server->runScript($scripts->script('provision', [
+        $exitCode = $server->runScript($scriptService->script('provision', [
             'GUPPI_USER' => $settings->user,
             'SWAP_SIZE' => $settings->swapSize,
             'REBOOT_TIME' => $settings->rebootTime,
-            'RCLONE_VERSION' => $scripts->rcloneVersion(),
-            'CLOUDFLARED_TOKEN' => $secrets->find('CLOUDFLARE_TUNNEL_TOKEN') ?? '',
+            'RCLONE_VERSION' => $scriptService->rcloneVersion(),
         ]), $this->outputWriter());
+
+        $tunnelToken = $secretService->find('CLOUDFLARE_TUNNEL_TOKEN');
+
+        if ($exitCode === self::SUCCESS && $tunnelToken !== null) {
+            $exitCode = $server->runScript(
+                $scriptService->script('cloudflared', [
+                    'CLOUDFLARED_TOKEN' => $tunnelToken,
+                    'CLOUDFLARED_REPLACE_TOKEN' => 'no',
+                ]),
+                $this->outputWriter(),
+            );
+        }
 
         if ($exitCode !== self::SUCCESS) {
             return $exitCode;
         }
 
-        if (! $this->replaceHostKeyFromCloudInit($server, $scripts)) {
+        if (! $this->replaceHostKeyFromCloudInit($server, $scriptService)) {
             return self::FAILURE;
         }
 
@@ -67,11 +74,11 @@ class ServerProvisionCommand extends EnvironmentCommand
             return self::FAILURE;
         }
 
-        if (! $this->kamalSignsInAs($settings->user, $kamal)) {
+        if (! $this->kamalSignsInAs($settings->user, $kamalService)) {
             return self::FAILURE;
         }
 
-        $exitCode = $serverAsGuppiUser->runScript($scripts->script('harden-ssh'), $this->outputWriter());
+        $exitCode = $serverAsGuppiUser->runScript($scriptService->script('harden-ssh'), $this->outputWriter());
 
         if ($exitCode === self::SUCCESS) {
             info(
@@ -87,12 +94,12 @@ class ServerProvisionCommand extends EnvironmentCommand
      * which any container on the server can read. This connection has
      * already checked that key, so it can safely learn the new one.
      */
-    private function replaceHostKeyFromCloudInit(SshService $server, ScriptService $scripts): bool
+    private function replaceHostKeyFromCloudInit(SshService $server, ScriptService $scriptService): bool
     {
         $result = $server->run($server->withPrivileges([
             'bash',
             '-c',
-            $scripts->file('replace-host-key.sh'),
+            $scriptService->file('replace-host-key.sh'),
             'replace-host-key',
             CloudConfig::rotationMarker(),
         ]));
@@ -127,35 +134,14 @@ class ServerProvisionCommand extends EnvironmentCommand
         return 3;
     }
 
-    private function offerCloudflareTunnel(SecretService $secrets): void
-    {
-        if (! $this->input->isInteractive() || $secrets->find('CLOUDFLARE_TUNNEL_TOKEN') !== null) {
-            return;
-        }
-
-        $connects = confirm(
-            'Connect the server to Cloudflare Tunnel?',
-            default: false,
-            hint: 'It lets you and GitHub reach SSH through Cloudflare, so the firewall can close port 22.',
-        );
-
-        if ($connects) {
-            $secrets->put('CLOUDFLARE_TUNNEL_TOKEN', password(
-                'Cloudflare Tunnel token',
-                required: true,
-                hint: 'Create a tunnel under Zero Trust, Networks and then Tunnels, and copy the token from its install command.',
-            ));
-        }
-    }
-
     /**
      * Root sign-in is turned off next, so Kamal has to connect
      * as the new user or every deploy would fail.
      */
-    private function kamalSignsInAs(string $user, KamalService $kamal): bool
+    private function kamalSignsInAs(string $user, KamalService $kamalService): bool
     {
         try {
-            $kamalUser = $kamal->configuration($this->environment())->sshUser;
+            $kamalUser = $kamalService->configuration($this->environment())->sshUser;
         } catch (ReportedToUser) {
             warning("Guppi could not read Kamal’s settings, so it could not check that Kamal signs in as {$user}.");
 
@@ -173,11 +159,11 @@ class ServerProvisionCommand extends EnvironmentCommand
         return false;
     }
 
-    private function server(DeploymentService $deployments): SshService
+    private function server(DeploymentService $deploymentService): SshService
     {
         $server = $this->option('host')
             ? new SshService($this->option('host'), 'root', 22, $this->project()->knownHostsPath())
-            : $deployments->for($this->environment())->server;
+            : $deploymentService->for($this->environment())->server;
 
         if ($this->option('new-server')) {
             $server->forgetHostKey();

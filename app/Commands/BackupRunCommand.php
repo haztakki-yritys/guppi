@@ -19,11 +19,11 @@ class BackupRunCommand extends GuppiCommand
 {
     use ChoosesBackupContent;
 
-    public function handle(ServerBackupService $backups): int
+    public function handle(ServerBackupService $serverBackupService): int
     {
         $content = $this->chooseBackupContent('Back up the database or the files?');
 
-        $exitCode = spin(fn () => $backups->run($content, $this->outputWriter()), "Backing up the {$content->value}…");
+        $exitCode = spin(fn () => $serverBackupService->run($content, $this->outputWriter()), "Backing up the {$content->value}…");
 
         if ($exitCode === self::SUCCESS) {
             info("The {$content->value} backup is done.");

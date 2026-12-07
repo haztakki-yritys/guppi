@@ -105,43 +105,6 @@ Unattended-Upgrade::Automatic-Reboot "true";
 Unattended-Upgrade::Automatic-Reboot-Time "${REBOOT_TIME}";
 APT
 
-if [ -n "$CLOUDFLARED_TOKEN" ]; then
-    step "Connecting the server to Cloudflare Tunnel"
-
-    if ! command -v cloudflared > /dev/null; then
-        mkdir -p --mode=0755 /usr/share/keyrings
-        curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg -o /usr/share/keyrings/cloudflare-main.gpg
-        echo 'deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main' > /etc/apt/sources.list.d/cloudflared.list
-        apt-get "${apt_lock_wait[@]}" update -q
-        apt-get "${apt_lock_wait[@]}" -y -q install cloudflared
-    fi
-
-    # "cloudflared service install" writes the token into the unit, which
-    # every user can read, so it lives in a root-only file instead.
-    install -d -m 700 /etc/guppi
-    (umask 077 && printf 'TUNNEL_TOKEN=%s\n' "$CLOUDFLARED_TOKEN" > /etc/guppi/cloudflared.env)
-
-    cat > /etc/systemd/system/cloudflared.service << UNIT
-[Unit]
-Description=Cloudflare Tunnel
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-EnvironmentFile=/etc/guppi/cloudflared.env
-ExecStart=$(command -v cloudflared) --no-autoupdate tunnel run
-Restart=on-failure
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-UNIT
-
-    systemctl daemon-reload
-    systemctl enable cloudflared
-    systemctl restart cloudflared
-fi
-
 step "Preparing folders for Guppi"
 install -d -m 700 /etc/guppi
 install -d -m 755 /var/lib/guppi

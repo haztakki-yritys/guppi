@@ -46,11 +46,6 @@ class HetznerRequestException extends RuntimeException implements ReportedToUser
         return new self("Hetzner has no server called “{$name}”. Create it with guppi server:create.");
     }
 
-    public static function serverDidNotStart(string $name): self
-    {
-        return new self("The server “{$name}” was created but did not start in time. Check it in the Hetzner Console.");
-    }
-
     public static function firewallNotGuppis(string $name): self
     {
         return new self(

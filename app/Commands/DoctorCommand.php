@@ -12,6 +12,7 @@ use App\Data\Project;
 use App\Enums\AccountProvider;
 use App\Enums\AccountToken;
 use App\Services\DeploymentService;
+use App\Services\DockerService;
 use App\Services\InstallationService;
 use App\Services\SecretService;
 use Closure;
@@ -42,6 +43,18 @@ class DoctorCommand extends GuppiCommand
             'command -v ssh-keygen',
         ]));
 
+        $dockerService = App::make(DockerService::class);
+
+        $dockerIsInstalled = $dockerService->isInstalled();
+
+        $this->check('Docker is installed', fn () => $dockerIsInstalled);
+
+        if ($dockerIsInstalled) {
+            $this->check('Docker is running', $dockerService->isRunning(...), 'No, ' . lcfirst(
+                $dockerService->startHint(),
+            ));
+        }
+
         $this->showWhetherUpToDate();
 
         $this->checkOptional('age is installed, for restoring backups', fn () => $this->commandWorks([
@@ -52,11 +65,6 @@ class DoctorCommand extends GuppiCommand
         $this->checkOptional('zstd is installed, for restoring backups', fn () => $this->commandWorks([
             'zstd',
             '--version',
-        ]));
-
-        $this->checkOptional('Docker is installed, for guppi backup:verify', fn () => $this->commandWorks([
-            'docker',
-            'version',
         ]));
 
         $project = $this->projectOrNull();
@@ -74,6 +82,8 @@ class DoctorCommand extends GuppiCommand
 
             $this->check('.env.guppi is kept out of git', fn () => $this->secretsAreIgnored($project));
 
+            $this->checkHealthCheckIsReachable($project);
+
             $project->environments()->each($this->checkDeployFile(...));
 
             $project->environments()->each($this->checkEnvironment(...));
@@ -86,16 +96,16 @@ class DoctorCommand extends GuppiCommand
 
     private function showAccount(AccountProvider $provider): void
     {
-        $secrets = App::make(SecretService::class);
+        $secretService = App::make(SecretService::class);
 
         $setInProjectFile = Collection::make(
             $provider->tokens(),
-        )->contains(fn (AccountToken $token) => $secrets->isInProjectFile($token->value));
+        )->contains(fn (AccountToken $token) => $secretService->isInProjectFile($token->value));
 
-        $account = $secrets->accountFor($provider);
+        $account = $secretService->accountFor($provider);
 
         $hasEveryToken = Collection::make($provider->tokens())->every(
-            fn (AccountToken $token) => $secrets->find($token->value) !== null,
+            fn (AccountToken $token) => $secretService->find($token->value) !== null,
         );
 
         $this->components->twoColumnDetail("{$provider->label()} account", match (true) {
@@ -124,6 +134,41 @@ class DoctorCommand extends GuppiCommand
         return $check->successful() || $check->exitCode() === 128 && ! is_file($project->secretsPath());
     }
 
+    private function checkHealthCheckIsReachable(Project $project): void
+    {
+        $bootstrapPath = $project->root . '/bootstrap/app.php';
+
+        if (! is_file($bootstrapPath)) {
+            return;
+        }
+
+        if (! $this->callsTrustHosts((string) file_get_contents($bootstrapPath))) {
+            $this->components->twoColumnDetail('Kamal’s health check can reach /up', '<fg=green>Yes</>');
+
+            return;
+        }
+
+        $this->components->twoColumnDetail(
+            'Kamal’s health check can reach /up',
+            '<fg=yellow>Probably not, bootstrap/app.php calls trustHosts()</>',
+        );
+
+        $this->components->warn(
+            'Kamal’s proxy checks /up using the container’s own address as the host. Laravel’s trustHosts() refuses that address with a 400, so the deploy never goes live. Let /up through, for example with your own middleware that extends Laravel’s TrustHosts and skips the check for /up.',
+        );
+    }
+
+    private function callsTrustHosts(string $code): bool
+    {
+        foreach (token_get_all($code) as $token) {
+            if (is_array($token) && $token[0] === T_STRING && $token[1] === 'trustHosts') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private function checkEnvironment(Environment $environment): void
     {
         $this->check("{$environment->name} can be reached and runs Docker", function () use ($environment) {
@@ -147,7 +192,7 @@ class DoctorCommand extends GuppiCommand
     /**
      * @param  Closure(): bool  $passes
      */
-    private function check(string $description, Closure $passes): void
+    private function check(string $description, Closure $passes, string $failure = 'No'): void
     {
         try {
             $passed = $passes();
@@ -157,7 +202,7 @@ class DoctorCommand extends GuppiCommand
 
         $this->everythingPassed = $this->everythingPassed && $passed;
 
-        $this->components->twoColumnDetail($description, $passed ? '<fg=green>Yes</>' : '<fg=red>No</>');
+        $this->components->twoColumnDetail($description, $passed ? '<fg=green>Yes</>' : "<fg=red>{$failure}</>");
     }
 
     /**

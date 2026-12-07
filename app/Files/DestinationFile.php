@@ -17,10 +17,22 @@ use Symfony\Component\Yaml\Yaml;
  */
 readonly class DestinationFile
 {
+    private const string ERB_PLACEHOLDER = 'erb-value';
+
     public function __construct(
         private string $root,
         private string $destination,
     ) {}
+
+    /**
+     * Kamal runs its deploy files through ERB first. Lines that only hold ERB
+     * code are dropped and printed values become a placeholder, which is
+     * enough to read settings such as the service, volumes and servers.
+     */
+    public static function withoutErb(string $contents): string
+    {
+        return (string) preg_replace(['/^\s*<%(?!=).*%>\s*$/m', '/<%=.*?%>/'], ['', self::ERB_PLACEHOLDER], $contents);
+    }
 
     public function path(): string
     {
@@ -177,10 +189,6 @@ readonly class DestinationFile
     }
 
     /**
-     * Kamal runs deploy.yml through ERB first. Lines that only hold ERB code
-     * are dropped and printed values become a placeholder, which is enough
-     * to read the service, volumes, env and accessories the copy needs.
-     *
      * @return array<string, mixed>
      */
     private function baseSettings(): array
@@ -191,9 +199,7 @@ readonly class DestinationFile
             return [];
         }
 
-        $withoutErb = preg_replace(['/^\s*<%(?!=).*%>\s*$/m', '/<%=.*?%>/'], ['', 'erb-value'], File::get($path));
-
-        return (array) Yaml::parse((string) $withoutErb);
+        return (array) Yaml::parse(self::withoutErb(File::get($path)));
     }
 
     /**

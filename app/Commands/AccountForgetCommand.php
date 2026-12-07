@@ -14,13 +14,13 @@ use function Laravel\Prompts\info;
 use function Laravel\Prompts\note;
 use function Laravel\Prompts\warning;
 
-#[Signature('account:forget {provider? : hetzner or cloudflare} {name? : The saved account to forget} {--force : Forget it without asking}')]
+#[Signature('account:forget {provider? : hetzner or cloudflare, or leave it out to find the account by name} {name? : The saved account to forget} {--force : Forget it without asking}')]
 #[Description('Forget an account, deleting its tokens from this machine.')]
 class AccountForgetCommand extends AccountCommand
 {
     public function handle(): int
     {
-        $provider = $this->chosenProvider();
+        $provider = $this->chosenProvider('name');
 
         $name = $this->savedAccount($provider, 'name', "Which {$provider->label()} account should be forgotten?");
 

@@ -46,11 +46,12 @@ it('sets up a static site with Kamal, and keeps the token for every project', fu
     $project = Project::fromFile("{$this->root}/guppi.yml");
 
     expect($project->name())->toBe('test-server');
-    expect($project->server()->name)->toBe('test-server');
+    expect($project->server()->name)->toBeNull();
     expect($project->environment('production')->isProtected())->toBeTrue();
 
     expect(File::get("{$this->root}/config/deploy.yml"))
         ->toContain("service: test-server\n")
+        ->toContain("image: test-server\n")
         ->toContain('- ' . ScaffoldService::placeholderHost())
         ->toContain("user: guppi\n")
         ->toContain("path: /\n");

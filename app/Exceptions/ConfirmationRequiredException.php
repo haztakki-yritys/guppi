@@ -34,8 +34,12 @@ class ConfirmationRequiredException extends RuntimeException implements Reported
         return new self('Nothing was changed.');
     }
 
-    public static function forDeleting(string $server): self
+    public static function forDeleting(string $server, ?string $sharingWarning = null): self
     {
-        return new self("Deleting “{$server}” cannot be undone. Pass --force to delete it without a prompt.");
+        return new self(implode(' ', array_filter([
+            "Deleting “{$server}” cannot be undone.",
+            $sharingWarning,
+            'Pass --force to delete it without a prompt.',
+        ])));
     }
 }

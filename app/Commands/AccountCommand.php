@@ -24,15 +24,21 @@ use function Laravel\Prompts\text;
 #[WorksWithoutProject]
 abstract class AccountCommand extends GuppiCommand
 {
-    protected function chosenProvider(): AccountProvider
+    protected function chosenProvider(?string $accountArgument = null): AccountProvider
     {
         $argument = $this->argument('provider');
 
         if ($argument !== null) {
-            return
-                AccountProvider::tryFrom(strtolower((string) $argument)) ?? throw UnknownAccountException::unknownProvider(
-                    (string) $argument,
-                );
+            $provider = AccountProvider::tryFrom(strtolower((string) $argument));
+
+            $isAccountName = $accountArgument !== null
+                && ($provider === null || $this->namesAnAccountRatherThanAProvider($provider, $accountArgument));
+
+            return match (true) {
+                $isAccountName => $this->providerOfAccount((string) $argument, (string) $accountArgument),
+                $provider !== null => $provider,
+                default => throw UnknownAccountException::unknownProvider((string) $argument),
+            };
         }
 
         $this->ensureCanAsk('the provider, such as hetzner');
@@ -91,11 +97,6 @@ abstract class AccountCommand extends GuppiCommand
         return (string) $name;
     }
 
-    /**
-     * Without a terminal the token comes from the environment variable
-     * of the same name, so a script can set a machine up without
-     * the token ever showing in its command line or history.
-     */
     /**
      * Every token is read before any is saved, so a missing
      * one never leaves a half made account behind.
@@ -176,6 +177,11 @@ abstract class AccountCommand extends GuppiCommand
         return trim($ask($token->label(), required: true, hint: $token->hint()));
     }
 
+    /**
+     * Without a terminal the token comes from the environment variable
+     * of the same name, so a script can set a machine up without
+     * the token ever showing in its command line or history.
+     */
     private function tokenFromEnvironment(AccountToken $token): string
     {
         $value = trim((string) getenv($token->value));
@@ -196,5 +202,84 @@ abstract class AccountCommand extends GuppiCommand
         if ($this->accounts()->exists($provider, $name)) {
             throw UnknownAccountException::alreadyExists($provider, $name);
         }
+    }
+
+    /**
+     * A provider's name is read as an account's when an account has that name
+     * and the other arguments leave room for the provider to follow it.
+     */
+    /**
+     * A provider's name is read as an account's when an account has that name, the
+     * last argument is free for the shift, and what follows isn't one of its accounts.
+     */
+    private function namesAnAccountRatherThanAProvider(AccountProvider $provider, string $accountArgument): bool
+    {
+        $arguments = array_keys($this->getDefinition()->getArguments());
+
+        $following = $this->argument($accountArgument);
+
+        return $this->argument((string) end($arguments)) === null
+            && $this->providersWithAccount($provider->value) !== []
+            && ($following === null || ! $this->accounts()->exists($provider, (string) $following));
+    }
+
+    /**
+     * @return list<AccountProvider>
+     */
+    private function providersWithAccount(string $name): array
+    {
+        return array_values(array_filter(
+            AccountProvider::cases(),
+            fn (AccountProvider $provider) => $this->accounts()->exists($provider, $name),
+        ));
+    }
+
+    private function providerOfAccount(string $name, string $accountArgument): AccountProvider
+    {
+        $providers = $this->providersWithAccount($name);
+
+        $provider = match (count($providers)) {
+            0 => throw UnknownAccountException::unknownProviderOrAccount($name),
+            1 => $providers[0],
+            default => $this->askWhichProviderOf($name, $providers),
+        };
+
+        $this->shiftArgumentsAlong($accountArgument, $provider);
+
+        return $provider;
+    }
+
+    /**
+     * @param  list<AccountProvider>  $providers
+     */
+    private function askWhichProviderOf(string $name, array $providers): AccountProvider
+    {
+        if (! $this->input->isInteractive()) {
+            throw UnknownAccountException::ambiguous($name, $providers, (string) $this->getName());
+        }
+
+        return AccountProvider::from(select("Which “{$name}” account?", array_combine(
+            array_map(fn (AccountProvider $provider) => $provider->value, $providers),
+            array_map(fn (AccountProvider $provider) => $provider->label(), $providers),
+        )));
+    }
+
+    private function shiftArgumentsAlong(string $accountArgument, AccountProvider $provider): void
+    {
+        $names = array_keys($this->getDefinition()->getArguments());
+
+        $moving = array_slice($names, (int) array_search($accountArgument, $names, true));
+
+        $values = [$this->argument('provider'), ...array_map(fn (string $name) => $this->argument($name), $moving)];
+
+        if (end($values) !== null) {
+            throw UnknownAccountException::tooManyArguments((string) $this->getName());
+        }
+
+        foreach ($moving as $index => $name) {
+            $this->input->setArgument($name, $values[$index]);
+        }
+
+        $this->input->setArgument('provider', $provider->value);
     }
 }
